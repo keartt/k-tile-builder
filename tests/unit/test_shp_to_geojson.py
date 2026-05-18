@@ -114,3 +114,41 @@ def test_transform_missing_height_column_raises(
     # 실패 시 GeoJSON 도 만들지 말아야 함 (driver 가 빈 파일을 남기지 않게).
     # OGR GeoJSON driver 가 CreateDataSource 단계에서 빈 파일을 만들 가능성이
     # 있으므로 강제하지 않는다 — 단, 실패 사실만 검증.
+
+
+# ---------------------------------------------------------------------------
+# 회귀 — H024: NULL 필드는 type-default 로 채워 모든 피처가 동일 properties 키.
+#   mago(GeoTools FeatureJSON) 가 첫 피처 schema 로 lock 하므로 NULL omit 이면
+#   IllegalArgumentException: No such attribute 로 실패한다.
+# ---------------------------------------------------------------------------
+
+
+def test_transform_fills_null_fields_with_type_defaults(
+    sample_buildings_shp_with_nulls: Path, tmp_path: Path
+) -> None:
+    """NULL 필드가 있어도 모든 피처의 properties 키 셋이 동일해야 한다."""
+    from worker.services.shp_to_geojson import (
+        EFFECTIVE_HEIGHT_COLUMN,
+        transform_with_effective_height,
+    )
+
+    out_geojson = tmp_path / "null_fields.geojson"
+    transform_with_effective_height(
+        sample_buildings_shp_with_nulls,
+        out_path=out_geojson,
+        height_column="HEIGHT_RAW",
+    )
+
+    payload = json.loads(out_geojson.read_text(encoding="utf-8"))
+    features = payload["features"]
+    assert len(features) > 0
+
+    # 첫 피처의 키 셋을 reference 로 잡고 모든 피처가 동일한지 확인.
+    reference_keys = set(features[0]["properties"].keys())
+    assert EFFECTIVE_HEIGHT_COLUMN in reference_keys
+    for idx, feat in enumerate(features):
+        keys = set(feat["properties"].keys())
+        assert keys == reference_keys, (
+            f"feature[{idx}] properties keys mismatch: "
+            f"missing={reference_keys - keys}, extra={keys - reference_keys}"
+        )

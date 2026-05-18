@@ -283,6 +283,17 @@ def _failed_with_friendly_message(combined_log: str, rc: int) -> BuildResult:
             "sidecars (.shx/.dbf/.prj/.cpg) sit next to the .shp and mount "
             "path is absolute."
         )
+    elif "no such attribute" in low:
+        # GeoTools FeatureJSON 이 첫 피처의 properties 키로 schema 를 잠그고
+        # 후속 피처에 새 키가 등장하면 raise. 워커가 NULL 필드를 type-default 로
+        # 채워 schema 일관성을 보장한 뒤에도 발생한다면 .dbf 인코딩/사이드카
+        # 문제일 가능성이 크다.
+        err = (
+            "mago failed to parse GeoJSON: inconsistent feature properties. "
+            "SHP 의 .dbf/.cpg 사이드카 또는 컬럼명에 비-ASCII 문자가 섞여 있을 "
+            "수 있다. zip 에 .shp/.shx/.dbf/.prj/.cpg 가 모두 포함되어 있는지 "
+            "확인하라."
+        )
     elif re.search(r"epsg\s*(code\s*)?.*not found", low) or "unknown crs" in low \
             or "invalid crs" in low or "unknown projection" in low:
         err = (

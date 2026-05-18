@@ -163,19 +163,30 @@ def transform_with_effective_height(
                 # Clone — 원본 dataset 이 사라져도 안전하게 유지
                 new_feat.SetGeometry(geom.Clone())
 
-            # 원본 필드 복사
+            # 원본 필드 복사. NULL 은 type-default 로 채워 GeoJSON properties
+            # 키 셋이 모든 피처에서 동일하게 유지되도록 강제한다.
+            # 이유: OGR GeoJSON driver 는 NULL 필드를 properties 에서 omit 하는데,
+            # mago(GeoTools FeatureJSON) 는 첫 피처의 properties 로 schema 를
+            # 잠그고 후속 피처에 새 키가 나오면 ``IllegalArgumentException:
+            # No such attribute`` 로 실패한다. 첫 피처가 우연히 NULL 이 많은
+            # 케이스를 차단하려면 모든 피처에 모든 키를 출력해야 한다.
             for i in range(src_field_count):
+                fdefn_i = src_defn.GetFieldDefn(i)
+                ftype = fdefn_i.GetType()
                 try:
                     is_null = (
                         feat.IsFieldNull(i) if hasattr(feat, "IsFieldNull") else False
                     )
                 except Exception:  # noqa: BLE001
                     is_null = False
-                if not is_null:
+
+                if is_null:
+                    _set_type_default(new_feat, i, ftype)
+                else:
                     try:
                         new_feat.SetField(i, feat.GetField(i))
-                    except Exception:  # noqa: BLE001 — 비정상 raw 데이터는 NULL 로
-                        pass
+                    except Exception:  # noqa: BLE001 — 비정상 raw 는 type-default 로
+                        _set_type_default(new_feat, i, ftype)
 
             # __effective_height 계산: None/0/0.0 → height_default, 그 후 ×scale
             raw = _read_height_value(feat, src_field_indices[height_column])
@@ -224,6 +235,26 @@ def _read_height_value(feat: "ogr.Feature", field_index: int) -> Optional[float]
         return float(raw)
     except (TypeError, ValueError):
         return None
+
+
+def _set_type_default(feat: "ogr.Feature", field_index: int, ogr_field_type: int) -> None:
+    """NULL/이상치 필드를 type 별 default 로 강제 채워 GeoJSON properties 키를 보존.
+
+    - ``OFTInteger`` / ``OFTInteger64`` → ``0``
+    - ``OFTReal``                       → ``0.0``
+    - ``OFTString``                     → ``""``
+    - ``OFTDate`` / ``OFTDateTime`` / ``OFTTime`` → ``"1970/01/01"`` (mago 미사용 컬럼)
+    - 기타 (Binary, IntegerList 등)     → 그대로 NULL 유지 (GeoJSON 에 미출력 가능)
+    """
+    if ogr_field_type in (ogr.OFTInteger, ogr.OFTInteger64):
+        feat.SetField(field_index, 0)
+    elif ogr_field_type == ogr.OFTReal:
+        feat.SetField(field_index, 0.0)
+    elif ogr_field_type == ogr.OFTString:
+        feat.SetField(field_index, "")
+    elif ogr_field_type in (ogr.OFTDate, ogr.OFTDateTime, ogr.OFTTime):
+        feat.SetField(field_index, "1970/01/01")
+    # 그 외 타입은 mago LOD1 흐름에서 등장하지 않으므로 skip.
 
 
 def _compute_effective_height(
