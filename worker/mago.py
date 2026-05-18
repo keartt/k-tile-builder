@@ -1,0 +1,261 @@
+"""worker.mago — 3D Tiles 파이프라인 (mago-3d-tiler).
+
+``gaia3d/mago-3d-tiler:latest`` 컨테이너를 일회성(``docker run --rm``)으로
+호출하여 SHP/glTF/GLB/IFC/OBJ/DAE/3DS/GeoJSON/KML 등을 Cesium 3D Tiles
+(``tileset.json`` + ``content/*.b3dm``)로 변환한다.
+
+참고:
+- ``_workspace/infra_tool_invocations.md`` §3
+- ``.claude/skills/tile-pipeline-builder/references/3dtiles-mago.md``
+
+좌표계: mago 는 ``-crs <EPSG_int>`` 로 입력 좌표계를 받고 내부에서 Cesium 표준
+(WGS84 ECEF)로 자동 변환한다. SHP 의 ``.prj`` 가 있으면 그 값이 우선 적용되므로
+``source_crs`` 미지정 시 ``4326`` 으로 폴백해도 무해.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from pathlib import Path
+from typing import Optional
+
+from worker.metadata import extract_3dtiles_metadata
+from worker.runner import BuildResult, _tail
+
+
+# ---------------------------------------------------------------------------
+# 상수
+# ---------------------------------------------------------------------------
+
+MAGO_IMAGE = "gaia3d/mago-3d-tiler:latest"
+
+# 3dtiles-mago.md §흔한 문제: mago jar 가 큰 SHP/IFC 에서 OOM 빈발 →
+# Xmx4g 로 출발. 환경 변수 형태로 컨테이너에 주입하면 jar 가 자동 인식.
+JAVA_TOOL_OPTIONS = "-Xmx4g"
+
+# PRD §10: mago/ctb 는 수십 분 가능 → 1시간 여유.
+TIMEOUT_SECONDS = 60 * 60  # 1시간
+
+# 확장자 → mago ``-inputType`` 매핑. 키는 모두 lowercase 점 포함.
+# mago 1.15.7 실측(`_workspace/infra_phase4_notes.md` §2): `dae`/`ifc` 는 제거,
+# `fbx`/`las`/`laz`/`gpkg` 가 신규 지원.
+_INPUT_TYPE_MAP: dict[str, str] = {
+    ".shp": "shp",
+    ".geojson": "geojson",
+    ".json": "geojson",  # mago 는 GeoJSON 을 .json 으로도 받음
+    ".gltf": "gltf",
+    ".glb": "glb",
+    ".obj": "obj",
+    ".3ds": "3ds",
+    ".kml": "kml",
+    ".fbx": "fbx",
+    ".las": "las",
+    ".laz": "laz",
+    ".gpkg": "gpkg",
+}
+
+# inputType 별 ``-heightColumn`` / ``-altitudeColumn`` 지원 여부. SHP/GeoJSON/GPKG
+# 처럼 2D 폴리곤 + 높이 속성 기반 LOD1 박스 생성에만 의미가 있다.
+_HEIGHT_COLUMN_TYPES = {"shp", "geojson", "gpkg"}
+
+
+# ---------------------------------------------------------------------------
+# 빌드 함수
+# ---------------------------------------------------------------------------
+
+
+def build_mago(
+    source_file_path: Path,
+    output_path: Path,
+    source_crs: Optional[str] = None,
+    params: Optional[dict] = None,
+) -> BuildResult:
+    """3D Tiles 생성 (mago-3d-tiler).
+
+    Args:
+        source_file_path: 원천 파일 절대 경로. SHP 의 경우 ``.shx/.dbf/.prj/.cpg``
+            사이드카가 동일 디렉토리에 있어야 한다 (mago 가 전체 디렉토리를 스캔).
+        output_path: 산출물 디렉토리 절대 경로. ``runner._ensure_clean_output_dir``
+            로 이미 비워진 상태가 전제.
+        source_crs: 입력 CRS 라벨 (``"EPSG:5186"`` 등). ``None``/빈 문자열이면
+            ``EPSG:4326`` 으로 fallback — SHP 의 ``.prj`` 가 있으면 mago 가 그 값을
+            우선 사용하므로 안전.
+        params: tile_type 별 추가 옵션.
+            - ``height_column`` (str): SHP/GeoJSON/GPKG 의 높이 속성 컬럼명.
+              **default 없음** — 미지정 시 mago 기본 ``"height"`` (lowercase) 가
+              그대로 사용된다. 한국 SHP 가 ``HEIGHT`` 같은 대문자면 명시 필수.
+            - ``altitude_column`` (str): 절대 고도 컬럼명. 미지정 시 mago 기본
+              ``"altitude"`` 사용 — 컬럼이 없으면 지표 0 가정.
+
+    Returns:
+        BuildResult.
+    """
+    # 절대 경로 강제 — Docker bind mount 는 상대 경로 거부.
+    src = Path(source_file_path).resolve()
+    out = Path(output_path).resolve()
+    params = params or {}
+
+    if not src.exists():
+        return BuildResult(
+            status="failed",
+            log="",
+            error_message=f"source file not found: {src}",
+        )
+
+    # 확장자 → inputType 자동 감지
+    ext = src.suffix.lower()
+    input_type = _INPUT_TYPE_MAP.get(ext)
+    if input_type is None:
+        return BuildResult(
+            status="failed",
+            log="",
+            error_message=f"unsupported mago input extension: {ext or '(none)'}",
+        )
+
+    # source_crs → EPSG 정수 추출. None/빈 문자열은 4326 fallback.
+    epsg_int = _normalize_crs_to_epsg(source_crs) or 4326
+
+    # SHP 사이드카가 함께 있어야 하므로 mago 에는 디렉토리(``-input /data/src``)를
+    # 통째로 넘긴다 (references 3dtiles-mago.md §SHP 입력 처리).
+    src_dir = src.parent
+
+    # `_workspace/infra_phase4_notes.md` §1/§3/§4/§5 실측 반영:
+    # - `--platform linux/amd64` 강제하지 않음 (multi-arch manifest, Apple Silicon
+    #   에서 arm64 native 자동 선택. ctb 와 반대 정책).
+    # - source mount 에 `:ro` 붙이지 않음 — mago 는 input path 의 writable 여부를
+    #   검증해 `:ro` 면 `path is not writable` 로 즉사한다.
+    # - `-tilesVersion 1.0 -outputType b3dm` 명시 — 기본 1.1 은 content 가 .glb
+    #   로 떨어져 backend MIME(.b3dm 기준) 및 검증 코드와 불일치.
+    cmd = [
+        "docker", "run", "--rm",
+        "-e", f"JAVA_TOOL_OPTIONS={JAVA_TOOL_OPTIONS}",
+        "-v", f"{src_dir}:/data/src",
+        "-v", f"{out}:/data/out",
+        MAGO_IMAGE,
+        "-input", "/data/src",
+        "-inputType", input_type,
+        "-output", "/data/out",
+        "-crs", str(epsg_int),
+        "-tilesVersion", "1.0",
+        "-outputType", "b3dm",
+    ]
+
+    # SHP / GeoJSON / GPKG 만 ``-heightColumn`` / ``-altitudeColumn`` 의미가 있다.
+    # mago 기본값은 lowercase ``height`` / ``altitude`` — worker 는 default 를
+    # 주입하지 않는다. params 로 명시된 경우에만 컬럼명을 전달해 사용자 SHP/.dbf
+    # 의 실제 컬럼명을 그대로 따르게 한다.
+    if input_type in _HEIGHT_COLUMN_TYPES:
+        if params.get("height_column"):
+            cmd += ["-heightColumn", str(params["height_column"])]
+        if params.get("altitude_column"):
+            cmd += ["-altitudeColumn", str(params["altitude_column"])]
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT_SECONDS,
+            check=False,  # rc 검사는 아래에서 직접 수행
+        )
+    except subprocess.TimeoutExpired as exc:
+        partial = (exc.stdout or "") + "\n" + (exc.stderr or "")
+        if isinstance(partial, bytes):
+            partial = partial.decode("utf-8", errors="replace")
+        return BuildResult(
+            status="failed",
+            log=_tail(partial, 200),
+            error_message=f"mago timed out after {TIMEOUT_SECONDS}s",
+        )
+    except FileNotFoundError as exc:
+        # docker CLI 자체가 없는 경우 (개발 환경 사고)
+        return BuildResult(
+            status="failed",
+            log="",
+            error_message=f"docker not available: {exc}",
+        )
+
+    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    log_tail = _tail(combined, 200)
+
+    if proc.returncode != 0:
+        return _failed_with_friendly_message(combined, proc.returncode)
+
+    # 성공 — 메타데이터 추출. 실패해도 raise 하지 않고 None 으로 채워짐.
+    meta = extract_3dtiles_metadata(out)
+
+    return BuildResult(
+        status="done",
+        bbox=meta.get("bbox"),
+        zoom_min=meta.get("zoom_min"),  # 3D Tiles 는 항상 None
+        zoom_max=meta.get("zoom_max"),  # 3D Tiles 는 항상 None
+        log=log_tail,
+        error_message=None,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 내부 헬퍼
+# ---------------------------------------------------------------------------
+
+
+def _normalize_crs_to_epsg(crs: Optional[str]) -> Optional[int]:
+    """``"EPSG:5186"`` / ``"epsg:5186"`` / ``"5186"`` → ``5186``.
+
+    추출 실패 시 ``None``.
+    """
+    if not crs:
+        return None
+    s = str(crs).strip()
+    if not s:
+        return None
+    m = re.search(r"(\d+)", s)
+    if not m:
+        return None
+    try:
+        return int(m.group(1))
+    except ValueError:
+        return None
+
+
+def _failed_with_friendly_message(combined_log: str, rc: int) -> BuildResult:
+    """mago 비정상 종료 — 흔한 메시지를 사용자 친화 문구로 매핑.
+
+    references/3dtiles-mago.md §흔한 문제 + 실 운영 케이스를 반영.
+    """
+    low = combined_log.lower()
+
+    if "outofmemoryerror" in low or "java.lang.outofmemoryerror" in low:
+        err = (
+            "mago OOM — increase JAVA_TOOL_OPTIONS Xmx (e.g. -Xmx8g) "
+            "in worker.mago.JAVA_TOOL_OPTIONS or split the input dataset."
+        )
+    elif "unsupported file type" in low or "unsupported input type" in low:
+        err = (
+            "mago does not recognize input. Check extension matches actual content "
+            "(e.g. .shp must be ESRI Shapefile, not zipped)."
+        )
+    elif "no such file or directory" in low or "cannot find" in low:
+        err = (
+            "input file missing or unreadable inside container. Verify SHP "
+            "sidecars (.shx/.dbf/.prj/.cpg) sit next to the .shp and mount "
+            "path is absolute."
+        )
+    elif re.search(r"epsg\s*(code\s*)?.*not found", low) or "unknown crs" in low \
+            or "invalid crs" in low or "unknown projection" in low:
+        err = (
+            f"unknown EPSG code: check source_crs (got rc={rc}). "
+            "Korean datasets typically use EPSG:5186 or EPSG:5187."
+        )
+    else:
+        err = f"mago exited with code {rc}"
+
+    return BuildResult(
+        status="failed",
+        log=_tail(combined_log, 200),
+        error_message=err,
+    )
+
+
+__all__ = ["build_mago", "MAGO_IMAGE", "TIMEOUT_SECONDS", "JAVA_TOOL_OPTIONS"]

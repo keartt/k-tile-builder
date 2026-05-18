@@ -46,6 +46,11 @@ mimetypes.add_type("application/octet-stream", ".cmpt")
 # Phase 3: ctb-tile 산출물. 기본 추측은 text/plain 으로 떨어져 proxy 의 gzip
 # 재처리가 이중압축 위험을 만든다 (.terrain 자체가 이미 gzip 압축).
 mimetypes.add_type("application/octet-stream", ".terrain")
+# Phase 4: mago tilesVersion 1.1 또는 향후 glTF 컨텐츠를 정적 서빙할 때 필요.
+# 현재 Phase 4 는 -tilesVersion 1.0 -outputType b3dm 을 명시하지만, 사용자가
+# 1.1 출력을 직접 업로드/빌드할 경우 .glb 가 text/plain 으로 떨어져 Cesium 이
+# 파싱 실패한다. 표준 IANA MIME 인 model/gltf-binary 로 명시.
+mimetypes.add_type("model/gltf-binary", ".glb")
 
 
 app = FastAPI(

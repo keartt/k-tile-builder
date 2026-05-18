@@ -17,7 +17,7 @@ function ensureIonToken() {
 
 /**
  * tile_type별 분기 로드를 수행하는 Cesium 뷰어.
- * Phase 3 기준으로 'wmts' / 'terrain' 실제 로드, 3dtiles_*는 이후 Phase placeholder.
+ * Phase 4 기준으로 'wmts' / 'terrain' / '3dtiles_mago' / '3dtiles_pg2b3dm' 모두 실제 로드.
  *
  * @param {{ tileset: import('../api/tilesets').TilesetRead }} props
  */
@@ -69,9 +69,32 @@ export function CesiumViewer({ tileset }) {
             console.error('[CesiumViewer] terrain provider load failed', err);
             setUnsupportedMessage('Terrain provider 로드 실패 — 빌드된 layer.json 확인 필요');
           });
+      } else if (
+        tileset.tile_type === '3dtiles_mago' ||
+        tileset.tile_type === '3dtiles_pg2b3dm'
+      ) {
+        // Cesium 1.140.0 — async factory `Cesium3DTileset.fromUrl`.
+        // 3D Tiles는 ECEF 절대좌표라 bounding volume 기반 zoomTo가 bbox flyTo보다 정확.
+        // terrain 분기와 동일한 StrictMode 안전 패턴(viewerRef + isDestroyed 가드) 사용.
+        const tilesetUrl = `${API_BASE}/tiles/${tileset.id}/tileset.json`;
+        Cesium.Cesium3DTileset.fromUrl(tilesetUrl)
+          .then((tileset3d) => {
+            if (!viewerRef.current || viewerRef.current.isDestroyed()) return;
+            viewerRef.current.scene.primitives.add(tileset3d);
+            // zoomTo는 bounding volume 기반 — bbox 4326 polygon보다 정확하므로 fallback 없이 사용.
+            return viewerRef.current.zoomTo(tileset3d);
+          })
+          .catch((err) => {
+            if (!viewerRef.current || viewerRef.current.isDestroyed()) return;
+            console.error('[CesiumViewer] 3dtiles load failed', err);
+            setUnsupportedMessage(
+              '3D Tiles 로드 실패 — tileset.json 또는 b3dm 경로 확인 필요',
+            );
+          });
       } else {
+        // 미래 tile_type 방어용 — 현재 4종 외 예상치 못한 타입 대비.
         setUnsupportedMessage(
-          `${tileset.tile_type} 타일 로드는 이후 Phase에서 구현됩니다.`,
+          `${tileset.tile_type} 타일 로드는 지원되지 않습니다.`,
         );
       }
     } catch (err) {

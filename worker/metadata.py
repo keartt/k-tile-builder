@@ -2,16 +2,18 @@
 
 Phase 2: WMTS 의 ``tilemapresource.xml``.
 Phase 3: Terrain 의 ``layer.json`` (quantized-mesh).
+Phase 4: 3D Tiles (mago) 의 ``tileset.json``.
 
 어떤 실패도 raise 하지 않으며, 추출 불가 시
 ``{"bbox": None, "zoom_min": None, "zoom_max": None}`` 를 반환한다 —
-호출자(``worker.wmts`` / ``worker.terrain``)가 None 을 그대로 ``BuildResult``
-에 채워 넣는다.
+호출자(``worker.wmts`` / ``worker.terrain`` / ``worker.mago``)가 None 을 그대로
+``BuildResult`` 에 채워 넣는다.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Optional
@@ -242,6 +244,127 @@ def _terrain_zoom_max(meta: dict) -> Optional[int]:
 
 
 # ---------------------------------------------------------------------------
+# 3D Tiles (mago) — tileset.json
+# ---------------------------------------------------------------------------
+
+
+def extract_3dtiles_metadata(output_path: Path) -> dict:
+    """``tileset.json`` → ``{bbox, zoom_min, zoom_max}``.
+
+    bbox 산출:
+      1. ``root.boundingVolume.region = [w, s, e, n, minH, maxH]``
+         (lon/lat 은 radians, height 는 meter) → degrees 로 변환해
+         GeoJSON Polygon 5점 closed ring 생성.
+      2. root 에 region 이 없으면 ``root.children`` 을 재귀 순회하여 발견되는
+         region 들의 union 을 사용 (mago 가 multi-root 로 출력하는 경우 대응 —
+         `_workspace/infra_phase4_notes.md` §6).
+      3. ``box`` 또는 ``sphere`` 만 있으면 ECEF → 4326 변환이 필요한데 Phase 4
+         범위 밖이라 ``None`` 반환.
+
+    zoom_min / zoom_max:
+      3D Tiles 는 ``geometricError`` 기반 LOD 로 표현되어 zoom 개념과 직접
+      대응되지 않는다 → 항상 ``None``.
+
+    실패 (파일 없음 / JSON 파싱 실패 / 좌표 변환 결과가 위경도 범위 밖)
+    시 모든 키 ``None``.
+    """
+    empty = {"bbox": None, "zoom_min": None, "zoom_max": None}
+
+    ts_path = Path(output_path) / "tileset.json"
+    if not ts_path.exists():
+        return empty
+
+    try:
+        with open(ts_path, encoding="utf-8") as f:
+            tileset = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return empty
+
+    if not isinstance(tileset, dict):
+        return empty
+    root = tileset.get("root")
+    if not isinstance(root, dict):
+        return empty
+
+    # 1차: root 자체의 region. 2차: children 을 재귀 순회해 union.
+    regions: list[list[float]] = []
+    _collect_regions(root, regions)
+    if not regions:
+        return empty
+
+    bbox = _3dtiles_bbox_from_regions(regions)
+    return {"bbox": bbox, "zoom_min": None, "zoom_max": None}
+
+
+def _collect_regions(node: dict, out: list) -> None:
+    """재귀적으로 ``boundingVolume.region`` 을 수집.
+
+    ``box`` / ``sphere`` 만 있는 노드는 건너뛴다 (4326 변환은 별도 작업).
+    """
+    if not isinstance(node, dict):
+        return
+    bv = node.get("boundingVolume")
+    if isinstance(bv, dict):
+        region = bv.get("region")
+        if isinstance(region, (list, tuple)) and len(region) >= 4:
+            out.append(list(region))
+    children = node.get("children")
+    if isinstance(children, list):
+        for child in children:
+            _collect_regions(child, out)
+
+
+def _3dtiles_bbox_from_regions(regions: list) -> Optional[dict]:
+    """여러 region 의 union 을 GeoJSON Polygon 으로. 첫 region 만 있어도 동작."""
+    norths: list[float] = []
+    souths: list[float] = []
+    easts: list[float] = []
+    wests: list[float] = []
+    for region in regions:
+        try:
+            w_rad = float(region[0])
+            s_rad = float(region[1])
+            e_rad = float(region[2])
+            n_rad = float(region[3])
+        except (TypeError, ValueError, IndexError):
+            continue
+        wests.append(math.degrees(w_rad))
+        souths.append(math.degrees(s_rad))
+        easts.append(math.degrees(e_rad))
+        norths.append(math.degrees(n_rad))
+
+    if not wests:
+        return None
+
+    west = min(wests)
+    south = min(souths)
+    east = max(easts)
+    north = max(norths)
+
+    # sanity — radians 가 비정상이거나 좌표계 오해석으로 위경도 범위를 벗어나면
+    # reject. 호출자는 None 그대로 사용.
+    if not (-180.0 <= west <= 180.0 and -180.0 <= east <= 180.0):
+        return None
+    if not (-90.0 <= south <= 90.0 and -90.0 <= north <= 90.0):
+        return None
+    if west > east or south > north:
+        return None
+
+    return {
+        "type": "Polygon",
+        "coordinates": [
+            [
+                [west, south],
+                [east, south],
+                [east, north],
+                [west, north],
+                [west, south],
+            ]
+        ],
+    }
+
+
+# ---------------------------------------------------------------------------
 # 원천 파일 기반 bbox 추출 (산출물 메타데이터를 신뢰할 수 없는 경우의 fallback)
 # ---------------------------------------------------------------------------
 
@@ -347,5 +470,6 @@ def bbox_from_geotiff(source_path: Path) -> Optional[dict]:
 __all__ = [
     "extract_wmts_metadata",
     "extract_terrain_metadata",
+    "extract_3dtiles_metadata",
     "bbox_from_geotiff",
 ]

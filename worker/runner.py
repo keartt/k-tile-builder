@@ -90,7 +90,7 @@ def build_tile(
     ``tile_type`` 에 따라:
       * ``"wmts"``               → ``worker.wmts.build_wmts`` 호출
       * ``"terrain"``            → ``worker.terrain.build_terrain`` 호출
-      * ``"3dtiles_mago"``       → Phase 4 미구현 (failed)
+      * ``"3dtiles_mago"``       → ``worker.mago.build_mago`` 호출
       * ``"3dtiles_pg2b3dm"``    → Phase 5 미구현 (failed)
       * 그 외                     → 알 수 없는 tile_type (failed)
 
@@ -134,14 +134,20 @@ def build_tile(
 
             return build_terrain(src, out, source_crs)
 
-        if tile_type in ("3dtiles_mago", "3dtiles_pg2b3dm"):
+        if tile_type == "3dtiles_mago":
+            # 지연 import — Phase 4 추가
+            from worker.mago import build_mago
+
+            return build_mago(src, out, source_crs, params)
+
+        if tile_type == "3dtiles_pg2b3dm":
             return BuildResult(
                 status="failed",
                 bbox=None,
                 zoom_min=None,
                 zoom_max=None,
                 log="",
-                error_message=f"{tile_type} not implemented in Phase 2",
+                error_message="3dtiles_pg2b3dm not implemented in Phase 4",
             )
 
         return BuildResult(
