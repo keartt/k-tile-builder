@@ -80,6 +80,8 @@ app.include_router(tilesets_router.router)
 
 # 정적 타일 서빙. storage/tiles 디렉토리가 없으면 생성하여 mount 실패 회피.
 settings.tiles_dir.mkdir(parents=True, exist_ok=True)
+# Phase 4 보강 — inspect_tmp/ 도 사전 생성 (없으면 inspect endpoint 첫 호출 시 race).
+settings.inspect_tmp_dir.mkdir(parents=True, exist_ok=True)
 app.mount(
     "/tiles",
     TileStaticFiles(directory=str(settings.tiles_dir), html=False),

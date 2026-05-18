@@ -1,0 +1,96 @@
+/*
+ * 페이지 베이스 — body typography, page chrome.
+ */
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-text);
+  font-size: var(--type-body);
+  font-weight: var(--weight-regular);
+  line-height: var(--type-body-lh);
+  letter-spacing: var(--type-body-tracking);
+  color: var(--color-body);
+  background: var(--color-canvas);
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  color: var(--color-ink);
+  font-weight: var(--weight-semibold);
+}
+
+h1 {
+  font-size: var(--type-display-md);
+  line-height: var(--type-display-md-lh);
+  letter-spacing: var(--type-display-md-tracking);
+}
+
+h2 {
+  font-size: var(--type-tagline);
+  line-height: var(--type-tagline-lh);
+  letter-spacing: var(--type-tagline-tracking);
+}
+
+h3 {
+  font-size: var(--type-body-strong);
+  line-height: var(--type-body-strong-lh);
+  letter-spacing: var(--type-body-strong-tracking);
+}
+
+p {
+  font-family: var(--font-text);
+  font-size: var(--type-body);
+  line-height: var(--type-body-lh);
+  letter-spacing: var(--type-body-tracking);
+}
+
+a {
+  color: var(--color-primary);
+}
+
+/* page chrome — App shell 에서 사용 */
+.page-shell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-canvas-parchment);
+}
+
+.page-main {
+  flex: 1;
+  width: 100%;
+  max-width: var(--content-max-grid);
+  margin: 0 auto;
+  padding: var(--space-xl) var(--space-lg) var(--space-xxl);
+}
+
+.page-main--narrow {
+  max-width: 880px;
+}
+
+.page-main--bleed {
+  max-width: 100%;
+  padding: 0;
+}
+
+/* utility: visually hidden (a11y) */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

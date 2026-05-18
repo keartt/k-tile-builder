@@ -27,6 +27,9 @@ class Settings:
     storage_root: Path = PROJECT_ROOT / "storage"
     sources_dir: Path = PROJECT_ROOT / "storage" / "sources"
     tiles_dir: Path = PROJECT_ROOT / "storage" / "tiles"
+    # Phase 4 보강 — POST /api/tilesets/inspect 의 임시 업로드 보관소.
+    # 30분 TTL 후 cleanup; inspect_token 으로 정식 위치(sources_dir/{id}/)로 이동.
+    inspect_tmp_dir: Path = PROJECT_ROOT / "storage" / "inspect_tmp"
 
     # CORS 허용 오리진
     cors_origins: tuple[str, ...] = (

@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TilesetList } from './pages/TilesetList';
 import { Upload } from './pages/Upload';
@@ -17,32 +17,14 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <nav style={navStyle}>
-          <Link to="/" style={linkStyle}>타일셋 목록</Link>
-          <Link to="/upload" style={linkStyle}>업로드</Link>
-        </nav>
-        <main style={{ padding: '16px' }}>
+        <div className="page-shell">
           <Routes>
             <Route path="/" element={<TilesetList />} />
             <Route path="/upload" element={<Upload />} />
             <Route path="/viewer/:id" element={<Viewer />} />
           </Routes>
-        </main>
+        </div>
       </BrowserRouter>
     </QueryClientProvider>
   );
 }
-
-const navStyle = {
-  display: 'flex',
-  gap: '16px',
-  padding: '12px 16px',
-  borderBottom: '1px solid #ddd',
-  background: '#fafafa',
-};
-
-const linkStyle = {
-  textDecoration: 'none',
-  color: '#0366d6',
-  fontWeight: 500,
-};

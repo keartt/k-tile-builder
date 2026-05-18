@@ -12,11 +12,8 @@ import os
 import shutil
 import zipfile
 from pathlib import Path
-from uuid import UUID
 
 from fastapi import UploadFile
-
-from ..config import settings
 
 
 CHUNK_SIZE = 4 * 1024 * 1024  # 4MB — PRD §10.1 5GB 가정에 맞춘 청크
@@ -37,8 +34,12 @@ _PRIMARY_EXT_PRIORITY: tuple[str, ...] = (
 )
 
 
-def save_upload(upload_file: UploadFile, tileset_id: UUID) -> Path:
-    """`storage/sources/{tileset_id}/...` 으로 스트리밍 저장 후 primary 파일 절대 경로 반환.
+def save_upload(upload_file: UploadFile, dest_dir: Path) -> Path:
+    """주어진 `dest_dir` 로 스트리밍 저장 후 primary 파일 절대 경로 반환.
+
+    Phase 4 보강에서 `dest_dir` 가 인자화되었다 — 정식 업로드 경로는
+    `storage/sources/{tileset_id}/`, inspect endpoint 는
+    `storage/inspect_tmp/{inspect_token}/` 으로 동일 로직을 재사용한다.
 
     - 단일 파일 업로드: `dest_dir/{basename}` 으로 저장 후 그 경로 반환 (기존 동작).
     - `.zip` 업로드: 임시 zip 으로 저장 → 안전 해제 → zip 삭제 →
@@ -52,7 +53,6 @@ def save_upload(upload_file: UploadFile, tileset_id: UUID) -> Path:
     original_name = upload_file.filename or "uploaded.bin"
     safe_name = os.path.basename(original_name) or "uploaded.bin"
 
-    dest_dir = settings.sources_dir / str(tileset_id)
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest_path = (dest_dir / safe_name).resolve()
 

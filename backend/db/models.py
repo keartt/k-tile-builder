@@ -35,6 +35,9 @@ class Tileset(Base):
     bbox = Column(Geometry("POLYGON", srid=4326))  # 빌드 완료 후 채움
     zoom_min = Column(Integer)
     zoom_max = Column(Integer)
+    # Phase 4 보강 — tile_type 별 빌드 옵션(예: 3dtiles_mago 의 height_column 등).
+    # API contract §9 참조. 미지정 시 null. JSON 객체 그대로 보존하고 worker 에 전달.
+    build_params = Column(JSONB)
     created_at = Column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

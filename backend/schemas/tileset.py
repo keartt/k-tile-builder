@@ -87,6 +87,9 @@ class TilesetRead(TilesetBase):
     bbox: Optional[dict] = None  # GeoJSON Polygon
     zoom_min: Optional[int] = None
     zoom_max: Optional[int] = None
+    # Phase 4 보강 — tile_type 별 빌드 옵션(JSON). null 허용.
+    # contract §9 (3dtiles_mago: height_column/height_scale/height_default/altitude_column).
+    build_params: Optional[dict] = None
     created_at: datetime
     updated_at: datetime
     error_message: Optional[str] = None

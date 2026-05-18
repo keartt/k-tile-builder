@@ -1,14 +1,18 @@
 import { useRef, useState } from 'react';
 
 /**
- * 드래그앤드롭 + 클릭으로 단일 파일을 선택한다.
+ * 드래그앤드롭 + 클릭으로 단일 파일을 선택한다. 디자인 토큰 기반 — inline 스타일은
+ * 동적 hover/drag 상태에만 한정.
  *
  * @param {{
  *   onFileSelected: (file: File) => void,
  *   file: File | null,
+ *   accept?: string,        // input[type=file] accept (선택)
+ *   hint?: React.ReactNode, // placeholder 보조 안내
+ *   compact?: boolean,
  * }} props
  */
-export function UploadDropzone({ onFileSelected, file }) {
+export function UploadDropzone({ onFileSelected, file, accept, hint, compact = false }) {
   const inputRef = useRef(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -35,19 +39,9 @@ export function UploadDropzone({ onFileSelected, file }) {
     setIsDragOver(false);
   };
 
-  const dropzoneStyle = {
-    border: isDragOver ? '2px dashed #0366d6' : '2px dashed #ccc',
-    background: isDragOver ? '#f0f7ff' : '#fafafa',
-    borderRadius: 6,
-    padding: 24,
-    textAlign: 'center',
-    cursor: 'pointer',
-    transition: 'border-color 0.15s, background 0.15s',
-  };
-
   return (
     <div
-      style={dropzoneStyle}
+      className={`dropzone${isDragOver ? ' dropzone--drag' : ''}${compact ? ' dropzone--compact' : ''}`}
       onClick={openPicker}
       onDrop={onDrop}
       onDragOver={onDragOver}
@@ -55,27 +49,31 @@ export function UploadDropzone({ onFileSelected, file }) {
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') openPicker();
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openPicker();
+        }
       }}
     >
       <input
         ref={inputRef}
         type="file"
-        style={{ display: 'none' }}
+        accept={accept}
+        className="sr-only"
         onChange={(e) => handleFiles(e.target.files)}
       />
       {file ? (
-        <div>
-          <div style={{ fontWeight: 600 }}>{file.name}</div>
-          <div style={{ color: '#666', fontSize: 13, marginTop: 4 }}>
+        <div className="dropzone__filled">
+          <div className="dropzone__filename">{file.name}</div>
+          <div className="dropzone__meta">
             {formatBytes(file.size)} · 클릭 또는 드래그하여 변경
           </div>
         </div>
       ) : (
-        <div>
-          <div style={{ fontWeight: 600 }}>파일을 드래그하거나 클릭하여 선택</div>
-          <div style={{ color: '#666', fontSize: 13, marginTop: 4 }}>
-            GeoTIFF / SHP / glTF 등 tile_type에 맞는 원천 파일
+        <div className="dropzone__empty">
+          <div className="dropzone__headline">파일을 드래그하거나 클릭하여 선택</div>
+          <div className="dropzone__meta">
+            {hint ?? 'GeoTIFF / SHP / glTF 등 tile_type 에 맞는 원천 파일'}
           </div>
         </div>
       )}

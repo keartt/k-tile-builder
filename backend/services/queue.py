@@ -63,7 +63,10 @@ def run_build(tileset_id: UUID) -> None:
             output_path=str(output_dir),
             source_crs=tileset.source_crs or "",
             output_crs=tileset.output_crs or settings.default_output_crs,
-            params=None,
+            # Phase 4 보강 — 업로드 시 받은 build_params 를 worker 에 패스스루.
+            # 3dtiles_mago 의 height_column/height_scale/height_default/altitude_column
+            # 이 여기 흐른다. 다른 tile_type 은 worker 단에서 무시.
+            params=tileset.build_params,
         )
 
         _apply_result(db, tileset, job, result)

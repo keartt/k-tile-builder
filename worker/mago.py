@@ -22,6 +22,10 @@ from typing import Optional
 
 from worker.metadata import extract_3dtiles_metadata
 from worker.runner import BuildResult, _tail
+from worker.services.shp_to_geojson import (
+    EFFECTIVE_HEIGHT_COLUMN,
+    transform_with_effective_height,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -81,11 +85,19 @@ def build_mago(
         source_crs: 입력 CRS 라벨 (``"EPSG:5186"`` 등). ``None``/빈 문자열이면
             ``EPSG:4326`` 으로 fallback — SHP 의 ``.prj`` 가 있으면 mago 가 그 값을
             우선 사용하므로 안전.
-        params: tile_type 별 추가 옵션.
+        params: tile_type 별 추가 옵션. (백엔드 §9 build_params 와 1:1)
             - ``height_column`` (str): SHP/GeoJSON/GPKG 의 높이 속성 컬럼명.
               **default 없음** — 미지정 시 mago 기본 ``"height"`` (lowercase) 가
               그대로 사용된다. 한국 SHP 가 ``HEIGHT`` 같은 대문자면 명시 필수.
-            - ``altitude_column`` (str): 절대 고도 컬럼명. 미지정 시 mago 기본
+              **명시되면 worker 가 ogr 로 GeoJSON pre-process** 를 수행하면서
+              ``__effective_height`` 컬럼을 주입하고, mago 에는 그 컬럼명을
+              ``-heightColumn`` 으로 넘긴다.
+            - ``height_scale`` (float): ``__effective_height`` 계산 시 곱셈
+              계수. 층수→m 변환 (예: ``3.0``) 등에 사용. 기본 ``1.0``.
+            - ``height_default`` (float): 원천 컬럼 값이 ``NULL`` 또는 ``0`` 일
+              때 fallback. 기본 ``0.0``.
+            - ``altitude_column`` (str): 절대 고도 컬럼명. 변환 없이 그대로
+              mago ``-altitudeColumn`` 으로 전달. 미지정 시 mago 기본
               ``"altitude"`` 사용 — 컬럼이 없으면 지표 0 가정.
 
     Returns:
@@ -116,9 +128,37 @@ def build_mago(
     # source_crs → EPSG 정수 추출. None/빈 문자열은 4326 fallback.
     epsg_int = _normalize_crs_to_epsg(source_crs) or 4326
 
+    # SHP / GeoJSON / GPKG 의 경우 사용자가 ``height_column`` 을 명시했으면
+    # ogr 로 GeoJSON pre-process 를 수행 — null/0 fallback + scale 을 반영한
+    # ``__effective_height`` 컬럼을 주입한 GeoJSON 으로 mago 를 호출한다.
+    # (백엔드 §9, §10.2 단일 진실)
+    effective_src = src
+    effective_input_type = input_type
+    if (
+        input_type in _HEIGHT_COLUMN_TYPES
+        and params.get("height_column")
+    ):
+        try:
+            effective_src = _preprocess_height_geojson(src, out, params)
+            effective_input_type = "geojson"
+        except ValueError as exc:
+            # height_column 미존재 등 — 사용자 책임. mago 진입 안 함.
+            return BuildResult(
+                status="failed",
+                log="",
+                error_message=f"height_column preprocess failed: {exc}",
+            )
+        except Exception as exc:  # noqa: BLE001 — ogr/IO 실패 모두 friendly 매핑
+            return BuildResult(
+                status="failed",
+                log="",
+                error_message=f"height_column preprocess failed: {exc}",
+            )
+
     # SHP 사이드카가 함께 있어야 하므로 mago 에는 디렉토리(``-input /data/src``)를
-    # 통째로 넘긴다 (references 3dtiles-mago.md §SHP 입력 처리).
-    src_dir = src.parent
+    # 통째로 넘긴다 (references 3dtiles-mago.md §SHP 입력 처리). GeoJSON 으로
+    # 변환된 경우에도 동일 — 변환 파일이 있는 디렉토리를 마운트한다.
+    src_dir = effective_src.parent
 
     # `_workspace/infra_phase4_notes.md` §1/§3/§4/§5 실측 반영:
     # - `--platform linux/amd64` 강제하지 않음 (multi-arch manifest, Apple Silicon
@@ -134,7 +174,7 @@ def build_mago(
         "-v", f"{out}:/data/out",
         MAGO_IMAGE,
         "-input", "/data/src",
-        "-inputType", input_type,
+        "-inputType", effective_input_type,
         "-output", "/data/out",
         "-crs", str(epsg_int),
         "-tilesVersion", "1.0",
@@ -144,10 +184,11 @@ def build_mago(
     # SHP / GeoJSON / GPKG 만 ``-heightColumn`` / ``-altitudeColumn`` 의미가 있다.
     # mago 기본값은 lowercase ``height`` / ``altitude`` — worker 는 default 를
     # 주입하지 않는다. params 로 명시된 경우에만 컬럼명을 전달해 사용자 SHP/.dbf
-    # 의 실제 컬럼명을 그대로 따르게 한다.
-    if input_type in _HEIGHT_COLUMN_TYPES:
+    # 의 실제 컬럼명을 그대로 따르게 한다. pre-process 가 수행되었으면
+    # ``-heightColumn`` 은 변환된 ``__effective_height`` 로 강제.
+    if effective_input_type in _HEIGHT_COLUMN_TYPES:
         if params.get("height_column"):
-            cmd += ["-heightColumn", str(params["height_column"])]
+            cmd += ["-heightColumn", EFFECTIVE_HEIGHT_COLUMN]
         if params.get("altitude_column"):
             cmd += ["-altitudeColumn", str(params["altitude_column"])]
 
@@ -255,6 +296,49 @@ def _failed_with_friendly_message(combined_log: str, rc: int) -> BuildResult:
         status="failed",
         log=_tail(combined_log, 200),
         error_message=err,
+    )
+
+
+def _preprocess_height_geojson(
+    src: Path,
+    out: Path,
+    params: dict,
+) -> Path:
+    """SHP/GeoJSON/GPKG → ``__effective_height`` 컬럼 주입한 GeoJSON.
+
+    변환된 GeoJSON 은 ``{output_path}/_preprocessed/input.geojson`` 에 떨어진다.
+    mago 가 디렉토리 단위로 ``-input`` 을 받으므로 별도 디렉토리에 격리해
+    원본 산출물(`tileset.json`, `data/`)과 섞이지 않게 한다.
+
+    Args:
+        src: 원천 벡터 파일 경로.
+        out: 빌드 산출물 디렉토리 (mago 가 ``-output`` 으로 받는 곳).
+        params: ``height_column`` / ``height_scale`` / ``height_default`` /
+            ``altitude_column`` 을 담고 있는 dict.
+
+    Returns:
+        변환된 GeoJSON 절대 경로.
+
+    Raises:
+        ValueError: ``height_column`` / ``altitude_column`` 이 원천 dbf 에
+            존재하지 않을 때.
+        RuntimeError: OGR I/O 실패.
+    """
+    # output_path 하위의 분리된 디렉토리. _ensure_clean_output_dir 이 이미
+    # `out` 자체는 비웠으므로 mkdir 만으로 충분.
+    pre_dir = (out / "_preprocessed").resolve()
+    pre_dir.mkdir(parents=True, exist_ok=True)
+    pre_file = pre_dir / "input.geojson"
+
+    return transform_with_effective_height(
+        src,
+        out_path=pre_file,
+        height_column=str(params["height_column"]),
+        height_scale=float(params.get("height_scale", 1.0) or 1.0),
+        height_default=float(params.get("height_default", 0.0) or 0.0),
+        altitude_column=(
+            str(params["altitude_column"]) if params.get("altitude_column") else None
+        ),
     )
 
 

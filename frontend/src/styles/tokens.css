@@ -1,0 +1,150 @@
+/*
+ * 디자인 토큰 — fdesign 스킬 (Apple 디자인 시스템) 미러.
+ * 변경 시 .claude/skills/fdesign/SKILL.md 와 동기화.
+ *
+ * 규칙:
+ *  - inline hex 금지. 모든 색은 이 파일 변수만 사용.
+ *  - 폰트 weight 는 300 / 400 / 600 / 700 만. 500 금지.
+ *  - 라운드는 8 / 11 / 18 / 9999 만.
+ *  - 그림자는 product render 외엔 0 (product-shadow 토큰만 사용).
+ */
+
+:root {
+  /* ===== Brand & Accent ===== */
+  --color-primary: #0066cc;            /* Action Blue */
+  --color-primary-focus: #0071e3;      /* Focus Blue (focus ring) */
+  --color-primary-on-dark: #2997ff;    /* Sky Link Blue (dark surface links) */
+
+  /* ===== Surface ===== */
+  --color-canvas: #ffffff;             /* Pure White */
+  --color-canvas-parchment: #f5f5f7;   /* Parchment (off-white) */
+  --color-surface-pearl: #fafafc;      /* Pearl Button fill */
+  --color-surface-tile-1: #272729;     /* Near-Black Tile 1 */
+  --color-surface-tile-2: #2a2a2c;     /* Near-Black Tile 2 */
+  --color-surface-tile-3: #252527;     /* Near-Black Tile 3 */
+  --color-surface-black: #000000;      /* Pure Black (global nav, video) */
+  --color-surface-chip-translucent: rgba(210, 210, 215, 0.64);
+
+  /* ===== Text ===== */
+  --color-ink: #1d1d1f;                /* Near-Black Ink (headlines/body) */
+  --color-body: #1d1d1f;               /* Body (same as ink) */
+  --color-body-on-dark: #ffffff;       /* On dark tiles */
+  --color-body-muted: #cccccc;         /* Secondary on dark */
+  --color-ink-muted-80: #333333;       /* On Pearl Button */
+  --color-ink-muted-48: #7a7a7a;       /* Disabled / fine-print */
+
+  /* ===== Hairlines & Borders ===== */
+  --color-divider-soft: #f0f0f0;       /* Secondary button ring (~rgba(0,0,0,0.04)) */
+  --color-hairline: #e0e0e0;           /* 1px hairline on cards/chips */
+
+  /* ===== Status (도메인 확장 — Apple 시스템엔 없지만 일관 톤으로 합성) ===== */
+  --color-status-pending-bg: #f5f5f7;
+  --color-status-pending-fg: #7a7a7a;
+  --color-status-building-bg: #e7f1fb;
+  --color-status-building-fg: #0066cc;
+  --color-status-done-bg: #e8f6ee;
+  --color-status-done-fg: #1f7a3a;
+  --color-status-failed-bg: #fbeaea;
+  --color-status-failed-fg: #b00020;
+
+  /* ===== Typography ===== */
+  --font-display: 'SF Pro Display', system-ui, -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  --font-text:    'SF Pro Text', system-ui, -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+
+  /* size / weight / line-height / letter-spacing (px 기반, 토큰 표와 1:1) */
+  --type-hero-display:        56px;
+  --type-hero-display-lh:     1.07;
+  --type-hero-display-tracking: -0.28px;
+
+  --type-display-lg:          40px;
+  --type-display-lg-lh:       1.10;
+
+  --type-display-md:          34px;
+  --type-display-md-lh:       1.47;
+  --type-display-md-tracking: -0.374px;
+
+  --type-lead:                28px;
+  --type-lead-lh:             1.14;
+  --type-lead-tracking:       0.196px;
+
+  --type-lead-airy:           24px;
+  --type-lead-airy-lh:        1.5;
+
+  --type-tagline:             21px;
+  --type-tagline-lh:          1.19;
+  --type-tagline-tracking:    0.231px;
+
+  --type-body:                17px;
+  --type-body-lh:             1.47;
+  --type-body-tracking:       -0.374px;
+
+  --type-body-strong:         17px;
+  --type-body-strong-lh:      1.24;
+  --type-body-strong-tracking: -0.374px;
+
+  --type-dense-link:          17px;
+  --type-dense-link-lh:       2.41;
+
+  --type-caption:             14px;
+  --type-caption-lh:          1.43;
+  --type-caption-tracking:    -0.224px;
+
+  --type-caption-strong:      14px;
+  --type-caption-strong-lh:   1.29;
+  --type-caption-strong-tracking: -0.224px;
+
+  --type-button-large:        18px;     /* weight 300 — 희귀 */
+  --type-button-utility:      14px;
+  --type-button-utility-tracking: -0.224px;
+
+  --type-fine-print:          12px;
+  --type-fine-print-tracking: -0.12px;
+
+  --type-nav-link:            12px;
+  --type-nav-link-tracking:   -0.12px;
+
+  /* font weights — 300/400/600/700 만 */
+  --weight-light:    300;
+  --weight-regular:  400;
+  --weight-semibold: 600;
+  --weight-bold:     700;
+
+  /* ===== Spacing (base 8px) ===== */
+  --space-xxs: 4px;
+  --space-xs:  8px;
+  --space-sm:  12px;
+  --space-md:  17px;   /* Apple 의 body line 폭 */
+  --space-lg:  24px;
+  --space-xl:  32px;
+  --space-xxl: 48px;
+  --space-section: 80px;
+
+  /* ===== Radii ===== */
+  --radius-none: 0;
+  --radius-sm:   8px;     /* dark utility, inner image */
+  --radius-md:   11px;    /* Pearl Button capsule */
+  --radius-lg:   18px;    /* store utility card */
+  --radius-pill: 9999px;  /* primary CTA, chip, search */
+  --radius-full: 9999px;  /* circular control */
+
+  /* ===== Elevation ===== */
+  --shadow-none: none;
+  --shadow-product: rgba(0, 0, 0, 0.22) 3px 5px 30px 0;   /* product render 전용 */
+  --shadow-hairline-ring: 0 0 0 1px rgba(0, 0, 0, 0.08);  /* secondary button soft ring */
+
+  /* ===== Layout ===== */
+  --content-max-text: 980px;
+  --content-max-grid: 1440px;
+
+  /* ===== Nav Heights ===== */
+  --nav-global-height: 44px;
+  --nav-sub-height:    52px;
+}
+
+/* dark theme toggle — 현재는 viewer 오버레이 등에서만 부분 사용 */
+.theme-dark {
+  --color-canvas: var(--color-surface-tile-1);
+  --color-body: var(--color-body-on-dark);
+  --color-ink: var(--color-body-on-dark);
+  --color-hairline: rgba(255, 255, 255, 0.08);
+}

@@ -1,0 +1,251 @@
+/* Upload 멀티 스텝 흐름 — Apple "configurator" 분위기 */
+
+.upload-shell {
+  max-width: 880px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.upload-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.upload-step__head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.upload-step__title {
+  font-family: var(--font-display);
+  font-size: var(--type-display-md);
+  line-height: var(--type-display-md-lh);
+  letter-spacing: var(--type-display-md-tracking);
+  font-weight: var(--weight-semibold);
+  color: var(--color-ink);
+}
+
+.upload-step__subtitle {
+  font-size: var(--type-body);
+  line-height: var(--type-body-lh);
+  letter-spacing: var(--type-body-tracking);
+  color: var(--color-ink-muted-80);
+}
+
+/* Step 1 — tile type 카드 4개 */
+.tile-type-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-md);
+}
+
+@media (max-width: 1023px) {
+  .tile-type-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 639px) {
+  .tile-type-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tile-type-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-lg);
+  background: var(--color-canvas);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.12s ease, transform 0.12s ease;
+  min-height: 180px;
+}
+
+.tile-type-card:hover:not(:disabled) {
+  border-color: var(--color-ink-muted-48);
+}
+
+.tile-type-card:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.tile-type-card--selected {
+  border: 2px solid var(--color-primary-focus);
+  padding: calc(var(--space-lg) - 1px); /* compensate +1px border */
+}
+
+.tile-type-card:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tile-type-card__icon {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.tile-type-card__label {
+  font-family: var(--font-text);
+  font-size: var(--type-body-strong);
+  line-height: var(--type-body-strong-lh);
+  letter-spacing: var(--type-body-strong-tracking);
+  font-weight: var(--weight-semibold);
+  color: var(--color-ink);
+}
+
+.tile-type-card__desc {
+  font-size: var(--type-caption);
+  line-height: var(--type-caption-lh);
+  letter-spacing: var(--type-caption-tracking);
+  color: var(--color-ink-muted-80);
+  margin-top: auto;
+}
+
+.tile-type-card__pending {
+  margin-top: auto;
+  font-size: var(--type-fine-print);
+  letter-spacing: var(--type-fine-print-tracking);
+  color: var(--color-ink-muted-48);
+}
+
+/* Step 2 — 입력 형식 토글 (3dtiles_mago 일 때) */
+.input-mode-chips {
+  display: flex;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+
+/* Dropzone — 디자인 토큰 기반 */
+.dropzone {
+  border: 2px dashed var(--color-hairline);
+  background: var(--color-canvas);
+  border-radius: var(--radius-lg);
+  padding: var(--space-xl);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+  outline: none;
+}
+
+.dropzone:focus-visible {
+  outline: 2px solid var(--color-primary-focus);
+  outline-offset: 2px;
+}
+
+.dropzone--drag {
+  border-color: var(--color-primary-focus);
+  background: var(--color-canvas-parchment);
+}
+
+.dropzone--compact {
+  padding: var(--space-lg);
+}
+
+.dropzone__headline {
+  font-size: var(--type-body);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--type-body-tracking);
+  color: var(--color-ink);
+}
+
+.dropzone__filename {
+  font-size: var(--type-body);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--type-body-tracking);
+  color: var(--color-ink);
+  word-break: break-all;
+}
+
+.dropzone__meta {
+  font-size: var(--type-caption);
+  letter-spacing: var(--type-caption-tracking);
+  color: var(--color-ink-muted-48);
+  margin-top: 6px;
+}
+
+/* SHP inspect preview card row */
+.inspect-preview {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-md);
+}
+
+@media (max-width: 639px) {
+  .inspect-preview {
+    grid-template-columns: 1fr;
+  }
+}
+
+.inspect-preview__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inspect-preview__label {
+  font-size: var(--type-fine-print);
+  letter-spacing: var(--type-fine-print-tracking);
+  color: var(--color-ink-muted-48);
+  text-transform: uppercase;
+}
+
+.inspect-preview__value {
+  font-family: var(--font-text);
+  font-size: var(--type-body-strong);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--type-body-strong-tracking);
+  color: var(--color-ink);
+}
+
+/* form grid — fields row */
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-md);
+}
+
+@media (max-width: 639px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.form-grid--single {
+  grid-template-columns: 1fr;
+}
+
+/* footer nav (이전 / 다음) */
+.upload-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-top: var(--space-lg);
+}
+
+.upload-foot__cta {
+  display: flex;
+  gap: var(--space-sm);
+  margin-left: auto;
+}
+
+/* SHP step layout: 2-column on desktop */
+.shp-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-lg);
+}
+
+@media (min-width: 1024px) {
+  .shp-layout {
+    grid-template-columns: 1fr 1fr;
+  }
+}

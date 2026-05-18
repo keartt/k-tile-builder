@@ -9,6 +9,26 @@ import { api } from './client';
  *
  * @typedef {{ type: 'Polygon', coordinates: number[][][] }} BboxPolygon
  *
+ * @typedef {Object} ColumnInfo
+ * @property {string} name
+ * @property {string} type                            // OGR field type 문자열 (e.g. "Real", "Integer", "String")
+ * @property {boolean} numeric
+ * @property {Array<number | string | null>} sample_values
+ *
+ * @typedef {Object} InspectResponse
+ * @property {string} inspect_token
+ * @property {string} format                          // 'shp' | 'geojson' | 'gpkg' | 'glb' | 'gltf' | 'obj' | 'ifc' | ...
+ * @property {ColumnInfo[]} columns                   // 비-벡터 입력에선 []
+ * @property {number | null} feature_count
+ * @property {string | null} source_crs
+ * @property {string} expires_at                      // ISO 8601 UTC
+ *
+ * @typedef {Object} BuildParams
+ * @property {string} [height_column]
+ * @property {number} [height_scale]
+ * @property {number} [height_default]
+ * @property {string} [altitude_column]
+ *
  * @typedef {Object} TilesetSummary
  * @property {string} id
  * @property {string} name
@@ -34,6 +54,7 @@ import { api } from './client';
  * @property {string} updated_at
  * @property {string | null} error_message
  * @property {string | null} viewer_url_template
+ * @property {BuildParams | null} [build_params]      // Phase 4 보강 (contract §9)
  *
  * @typedef {Object} TilesetStatus
  * @property {Status} status
@@ -65,10 +86,40 @@ export async function deleteTileset(id) {
 }
 
 /**
- * 원천 데이터 업로드 + 빌드 시작 (Phase 2).
+ * SHP 컬럼 사전 조회 (Phase 4 보강, contract §8).
+ *
+ * 백엔드는 `storage/inspect_tmp/{inspect_token}/` 에 30분 TTL 로 파일을 보존하고
+ * `inspect_token` 을 응답한다. 이어지는 `uploadTileset({ inspect_token, build_params, ... })`
+ * 호출이 토큰을 사용해 정식 위치로 이동시킨다.
  *
  * @param {{
  *   file: File,
+ *   onUploadProgress?: (evt: { loaded: number, total?: number }) => void,
+ * }} args
+ * @returns {Promise<InspectResponse>}
+ */
+export async function inspectTileset({ file, onUploadProgress }) {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const { data } = await api.post('/api/tilesets/inspect', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 0,
+    onUploadProgress,
+  });
+  return data;
+}
+
+/**
+ * 원천 데이터 업로드 + 빌드 시작 (Phase 2, Phase 4 보강).
+ *
+ * `inspect_token` 이 주어지면 `file` 은 무시되고 백엔드가 inspect_tmp 디렉토리의
+ * 파일을 정식 위치로 이동시켜 사용한다. `build_params` 는 JSON 문자열로 직렬화된다.
+ *
+ * @param {{
+ *   file?: File | null,
+ *   inspect_token?: string,
+ *   build_params?: BuildParams | null,
  *   name: string,
  *   tile_type: TileType,
  *   source_crs?: string,
@@ -80,6 +131,8 @@ export async function deleteTileset(id) {
  */
 export async function uploadTileset({
   file,
+  inspect_token,
+  build_params,
   name,
   tile_type,
   source_crs,
@@ -88,7 +141,14 @@ export async function uploadTileset({
   onUploadProgress,
 }) {
   const formData = new FormData();
-  formData.append('file', file);
+
+  // contract §9: inspect_token 이 있으면 file 은 보내지 않는다.
+  if (inspect_token) {
+    formData.append('inspect_token', inspect_token);
+  } else if (file) {
+    formData.append('file', file);
+  }
+
   formData.append('name', name);
   formData.append('tile_type', tile_type);
   if (source_crs !== undefined && source_crs !== '') {
@@ -100,10 +160,12 @@ export async function uploadTileset({
   if (description !== undefined && description !== '') {
     formData.append('description', description);
   }
+  if (build_params && Object.keys(build_params).length > 0) {
+    formData.append('build_params', JSON.stringify(build_params));
+  }
 
   const { data } = await api.post('/api/tilesets/upload', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
-    // 업로드는 큰 파일을 다루므로 axios 인스턴스 기본 타임아웃을 우회한다.
     timeout: 0,
     onUploadProgress,
   });

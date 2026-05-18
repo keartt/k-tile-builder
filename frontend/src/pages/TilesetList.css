@@ -1,0 +1,100 @@
+/* TilesetList 전용 — store utility grid 형태 */
+
+.tileset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-lg);
+  margin-top: var(--space-lg);
+}
+
+@media (max-width: 1023px) {
+  .tileset-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 639px) {
+  .tileset-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tileset-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.tileset-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.tileset-card__name {
+  font-family: var(--font-text);
+  font-size: var(--type-body-strong);
+  line-height: var(--type-body-strong-lh);
+  letter-spacing: var(--type-body-strong-tracking);
+  font-weight: var(--weight-semibold);
+  color: var(--color-ink);
+  /* wrap long names but cap 2 lines */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-all;
+}
+
+.tileset-card__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+
+.tileset-card__date {
+  font-size: var(--type-fine-print);
+  letter-spacing: var(--type-fine-print-tracking);
+  color: var(--color-ink-muted-48);
+}
+
+.tileset-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--color-divider-soft);
+}
+
+.tileset-card__link {
+  font-size: var(--type-body);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--type-body-tracking);
+  color: var(--color-primary);
+}
+
+.tileset-card__link:hover {
+  text-decoration: underline;
+}
+
+/* loading skeleton (cards 자리 보존) */
+.tileset-skeleton {
+  height: 160px;
+  background: linear-gradient(
+    90deg,
+    var(--color-canvas-parchment) 0%,
+    var(--color-divider-soft) 50%,
+    var(--color-canvas-parchment) 100%
+  );
+  background-size: 200% 100%;
+  border-radius: var(--radius-lg);
+  animation: tileset-skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes tileset-skeleton-shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
