@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.pytest_cache/
+
+# Env
+.env
+.env.local
+*.env
+
+# Storage (원천 + 산출 타일은 git 제외)
+storage/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# IDE
+.vscode/
+.idea/
+.DS_Store
+
+# Conda
+.conda/
+
+# Workspace (에이전트 중간 산출물 — 보존하되 git은 제외)
+_workspace/
+_workspace_prev_*/
+
+# Alembic SQLite 백업 (있다면)
+*.sqlite
+
+# 로그
+*.log
+logs/
