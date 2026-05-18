@@ -68,3 +68,4 @@ React + Cesium.js (Resium 사용 x) 기반 사용자 인터페이스 개발 전�
 
 - `cesium-viewer-development` 스킬을 사용한다
 - 데이터 스키마는 `tileset-schema` 스킬 참조
+- 디자인은 `fdesign` 스킬을 사용하여 구현한다.
