@@ -17,7 +17,7 @@ function ensureIonToken() {
 
 /**
  * tile_type별 분기 로드를 수행하는 Cesium 뷰어.
- * Phase 4 기준으로 'wmts' / 'terrain' / '3dtiles_mago' / '3dtiles_pg2b3dm' 모두 실제 로드.
+ * 'terrain' / '3dtiles_mago' / '3dtiles_pg2b3dm' 모두 실제 로드.
  *
  * @param {{ tileset: import('../api/tilesets').TilesetRead }} props
  */
@@ -43,15 +43,7 @@ export function CesiumViewer({ tileset }) {
     setUnsupportedMessage(null);
 
     try {
-      if (tileset.tile_type === 'wmts') {
-        const provider = new Cesium.UrlTemplateImageryProvider({
-          url: `${API_BASE}/tiles/${tileset.id}/{z}/{x}/{y}.png`,
-          minimumLevel: tileset.zoom_min ?? 0,
-          maximumLevel: tileset.zoom_max ?? 18,
-        });
-        viewer.imageryLayers.addImageryProvider(provider);
-        flyToBBox(viewer, tileset.bbox);
-      } else if (tileset.tile_type === 'terrain') {
+      if (tileset.tile_type === 'terrain') {
         // Cesium 1.140.0 — async factory `CesiumTerrainProvider.fromUrl` (1.104+에서 ctor deprecated).
         // 디렉토리 URL을 넘기면 Cesium이 `layer.json` → `{z}/{x}/{y}.terrain` 순으로 fetch한다.
         const terrainUrl = `${API_BASE}/tiles/${tileset.id}`;
@@ -89,7 +81,7 @@ export function CesiumViewer({ tileset }) {
             );
           });
       } else {
-        // 미래 tile_type 방어용 — 현재 4종 외 예상치 못한 타입 대비.
+        // 미래 tile_type 방어용 — 현재 3종 외 예상치 못한 타입 대비.
         setUnsupportedMessage(
           `${tileset.tile_type} 타일 로드는 지원되지 않습니다.`,
         );

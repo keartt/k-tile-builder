@@ -15,13 +15,12 @@ from geoalchemy2.shape import to_shape
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 
-TileType = Literal["wmts", "terrain", "3dtiles_mago", "3dtiles_pg2b3dm"]
+TileType = Literal["terrain", "3dtiles_mago", "3dtiles_pg2b3dm"]
 Status = Literal["pending", "building", "done", "failed"]
 
 
 # tile_type → viewer URL 템플릿 매핑 (tileset-schema §4)
 VIEWER_URL_TEMPLATES: dict[str, str] = {
-    "wmts": "/tiles/{id}/{z}/{x}/{y}.png",
     "terrain": "/tiles/{id}",  # layer.json 자동 탐색
     "3dtiles_mago": "/tiles/{id}/tileset.json",
     "3dtiles_pg2b3dm": "/tiles/{id}/tileset.json",

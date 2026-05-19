@@ -111,7 +111,7 @@ def inspect_tileset(
 def upload_tileset(
     background_tasks: BackgroundTasks,
     name: str = Form(..., description="타일셋 이름"),
-    tile_type: str = Form(..., description="wmts | terrain | 3dtiles_mago | 3dtiles_pg2b3dm"),
+    tile_type: str = Form(..., description="terrain | 3dtiles_mago | 3dtiles_pg2b3dm"),
     source_crs: Optional[str] = Form(default=None, description="EPSG:NNNN (미지정 시 자동 감지)"),
     output_crs: str = Form(default=settings.default_output_crs),
     description: Optional[str] = Form(default=None),

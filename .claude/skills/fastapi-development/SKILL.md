@@ -75,7 +75,7 @@ from typing import Optional, Literal
 from datetime import datetime
 from uuid import UUID
 
-TileType = Literal["wmts", "terrain", "3dtiles_mago", "3dtiles_pg2b3dm"]
+TileType = Literal["terrain", "3dtiles_mago", "3dtiles_pg2b3dm"]
 Status = Literal["pending", "building", "done", "failed"]
 
 class TilesetCreate(BaseModel):

@@ -44,7 +44,7 @@ function flyToBBox(viewer, bbox) {
 }
 
 /**
- * 멀티 뷰어 페이지. WMTS / Terrain / 3DTiles 를 단일 Cesium.Viewer 에 합성해 표시한다.
+ * 멀티 뷰어 페이지. Terrain / 3DTiles 를 단일 Cesium.Viewer 에 합성해 표시한다.
  */
 export function MultiViewer() {
   const { data: allTilesets = [], isLoading } = useQuery({
@@ -55,14 +55,12 @@ export function MultiViewer() {
   // status === 'done' 만 필터링 후 tile_type 별 분류
   const doneTilesets = allTilesets.filter((t) => t.status === 'done');
 
-  const wmtsOptions = doneTilesets.filter((t) => t.tile_type === 'wmts');
   const terrainOptions = doneTilesets.filter((t) => t.tile_type === 'terrain');
   const dtOptions = doneTilesets.filter(
     (t) => t.tile_type === '3dtiles_mago' || t.tile_type === '3dtiles_pg2b3dm',
   );
 
   // 셀렉터 값 ('' = 없음)
-  const [wmtsId, setWmtsId] = useState('');
   const [terrainId, setTerrainId] = useState('');
   const [dtId, setDtId] = useState('');
 
@@ -70,13 +68,12 @@ export function MultiViewer() {
   const [viewerKey, setViewerKey] = useState(null);
   const [compositeConfig, setCompositeConfig] = useState(null);
 
-  const selectionCount = [wmtsId, terrainId, dtId].filter(Boolean).length;
+  const selectionCount = [terrainId, dtId].filter(Boolean).length;
 
   const handleCompose = () => {
-    const wmts = wmtsId ? doneTilesets.find((t) => t.id === wmtsId) : null;
     const terrain = terrainId ? doneTilesets.find((t) => t.id === terrainId) : null;
     const dt = dtId ? doneTilesets.find((t) => t.id === dtId) : null;
-    setCompositeConfig({ wmts, terrain, dt });
+    setCompositeConfig({ terrain, dt });
     setViewerKey(Date.now()); // 키 변경 → 기존 뷰어 unmount + 재생성
   };
 
@@ -96,21 +93,6 @@ export function MultiViewer() {
               <div className="inline-msg inline-msg--muted">타일셋 목록 로드 중…</div>
             ) : (
               <div className="multi-viewer-selectors">
-                <Card>
-                  <Field label="WMTS (래스터 2D)" htmlFor="mv-wmts">
-                    <Select
-                      id="mv-wmts"
-                      value={wmtsId}
-                      onChange={(e) => setWmtsId(e.target.value)}
-                    >
-                      <option value="">(없음)</option>
-                      {wmtsOptions.map((t) => (
-                        <option key={t.id} value={t.id}>{t.name}</option>
-                      ))}
-                    </Select>
-                  </Field>
-                </Card>
-
                 <Card>
                   <Field label="Terrain (지형 3D)" htmlFor="mv-terrain">
                     <Select
@@ -183,7 +165,6 @@ export function MultiViewer() {
  *
  * @param {{
  *   config: {
- *     wmts: import('../api/tilesets').TilesetRead | null,
  *     terrain: import('../api/tilesets').TilesetRead | null,
  *     dt: import('../api/tilesets').TilesetRead | null,
  *   }
@@ -210,12 +191,11 @@ function CompositeViewer({ config }) {
     });
     viewerRef.current = viewer;
 
-    const { wmts, terrain, dt } = config;
+    const { terrain, dt } = config;
 
-    // zoom 우선순위 추적 — 3DTiles > Terrain > WMTS
+    // zoom 우선순위 추적 — 3DTiles > Terrain
     let tileset3dRef = null;
     let terrainBBox = null;
-    let wmtsBBox = null;
 
     const pendingZoom = { total: 0, done: 0 };
 
@@ -229,29 +209,8 @@ function CompositeViewer({ config }) {
         v.zoomTo(tileset3dRef).catch(() => {});
       } else if (terrainBBox) {
         flyToBBox(v, terrainBBox);
-      } else if (wmtsBBox) {
-        flyToBBox(v, wmtsBBox);
       }
     };
-
-    // ── WMTS ──
-    if (wmts) {
-      pendingZoom.total += 1;
-      wmtsBBox = wmts.bbox;
-      try {
-        const provider = new Cesium.UrlTemplateImageryProvider({
-          url: `${API_BASE}/tiles/${wmts.id}/{z}/{x}/{y}.png`,
-          minimumLevel: wmts.zoom_min ?? 0,
-          maximumLevel: wmts.zoom_max ?? 18,
-        });
-        viewer.imageryLayers.addImageryProvider(provider);
-        tryZoom();
-      } catch (err) {
-        console.error('[MultiViewer] WMTS load error', err);
-        addError(`WMTS "${wmts.name}" 로드 실패`);
-        tryZoom();
-      }
-    }
 
     // ── Terrain ──
     if (terrain) {

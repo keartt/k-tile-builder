@@ -80,8 +80,8 @@ function EmptyState() {
     <div className="empty-state">
       <div className="empty-state__headline">아직 빌드된 타일이 없습니다</div>
       <div className="empty-state__body">
-        원천 공간정보 데이터를 업로드해 Cesium 타일을 자동 생성하세요. WMTS,
-        Terrain, 3D Tiles 4종 파이프라인을 지원합니다.
+        원천 공간정보 데이터를 업로드해 Cesium 타일을 자동 생성하세요. Terrain
+        과 3D Tiles 3종 파이프라인을 지원합니다.
       </div>
       <Link to="/upload" style={{ display: 'inline-flex' }}>
         <Button variant="primary" size="md" type="button">첫 타일을 빌드하세요</Button>

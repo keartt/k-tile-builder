@@ -14,14 +14,13 @@ React + Cesium.js (Resium 사용 x) 기반 사용자 인터페이스 개발 전�
   - `/upload` 업로드 (라디오, 드래그앤드롭, 메타데이터 폼, 빌드 시작)
   - `/viewer/{id}` Cesium 뷰어 (전체화면, 좌측 메타데이터 패널)
 - **타일 로드 분기**:
-  - `wmts` → `Cesium.UrlTemplateImageryProvider({url: /tiles/{id}/{z}/{x}/{y}.png})`
   - `terrain` → `new Cesium.CesiumTerrainProvider({url: /tiles/{id}})`
   - `3dtiles_mago` / `3dtiles_pg2b3dm` → `new Cesium.Cesium3DTileset({url: /tiles/{id}/tileset.json})`
 - **API 클라이언트**: axios 래퍼. 응답 shape은 `_workspace/backend_api_contract.md`(Pydantic 스키마 미러)를 단일 진실로 따른다.
 - **상태 폴링**: 업로드 후 `GET /api/tilesets/{id}/status`를 2~5초 간격 폴링 (지수 백오프) → 완료 시 뷰어로 이동
 - **카메라 이동**: 뷰어 진입 시 `bbox`로 자동 zoom-to
 - **에러 표시**: 빌드 실패 시 로그 표시 다이얼로그
-- **언어**: UI 한국어 (PRD 사례명 한국어 — "서울_정사영상_2024")
+- **언어**: UI 한국어 (PRD 사례명 한국어 — "서울_DEM_2024")
 
 ## 작업 원칙
 

@@ -1,11 +1,11 @@
 ---
 name: cesium-tile-builder
-description: Cesium 타일 빌드 서비스(원천 공간정보→타일 자동 생성→Cesium 뷰어) 전체 개발 워크플로우 오케스트레이터. 이 프로젝트(k_tile_builder)에서 "구현해줘", "만들어줘", "다시 만들어줘", "WMTS만 추가", "Terrain 파이프라인 구축", "뷰어 수정", "업로드 페이지 보완", "이전 결과 개선", "재실행", "업데이트", "보완" 등 PRD 기반 구현/수정 요청이 들어오면 반드시 이 스킬을 트리거하라. 5인 전문가 팀(infra/backend/worker/frontend/QA)을 구성해 PRD Phase별로 협업한다.
+description: Cesium 타일 빌드 서비스(원천 공간정보→타일 자동 생성→Cesium 뷰어) 전체 개발 워크플로우 오케스트레이터. 이 프로젝트(k_tile_builder)에서 "구현해줘", "만들어줘", "다시 만들어줘", "Terrain 파이프라인 구축", "뷰어 수정", "업로드 페이지 보완", "이전 결과 개선", "재실행", "업데이트", "보완" 등 PRD 기반 구현/수정 요청이 들어오면 반드시 이 스킬을 트리거하라. 5인 전문가 팀(infra/backend/worker/frontend/QA)을 구성해 PRD Phase별로 협업한다.
 ---
 
 # Cesium Tile Builder Orchestrator
 
-PRD.md의 6 Phase 구현을 5인 전문가 팀으로 조율한다.
+PRD.md의 Phase(기반 → Terrain → 3DTiles-mago → 3DTiles-pg2b3dm → 마무리) 구현을 5인 전문가 팀으로 조율한다.
 
 ## Phase 0: 컨텍스트 확인
 
@@ -15,7 +15,7 @@ PRD.md의 6 Phase 구현을 5인 전문가 팀으로 조율한다.
 2. `_workspace/` 디렉토리 존재 여부 확인
 3. 실행 모드 분기:
    - **`_workspace/` 미존재** → 초기 실행 (Phase 1부터 전체)
-   - **`_workspace/` 존재 + 사용자가 부분 수정 요청** ("WMTS만 다시", "뷰어만 수정") → **부분 재실행**. 관련 에이전트만 호출하고 다른 산출물은 그대로 둠
+   - **`_workspace/` 존재 + 사용자가 부분 수정 요청** ("Terrain만 다시", "뷰어만 수정") → **부분 재실행**. 관련 에이전트만 호출하고 다른 산출물은 그대로 둠
    - **`_workspace/` 존재 + 사용자가 새 입력/대규모 변경** → 기존 `_workspace/`를 `_workspace_prev_{timestamp}/`로 백업 후 새 실행
 4. `HISTORY.md` 의 변경 이력 확인 → 이전에 어떤 결정이 있었는지 파악 (CLAUDE.md 본문에는 더 이상 이력을 누적하지 않음)
 5. `git status` 확인 — 깨끗하지 않으면 (a) 사용자에게 미커밋 변경분 처리 의도 확인, (b) 본 작업과 별도면 별도 stash/커밋으로 분리해 본 작업의 commit이 한 단위가 되도록 한다. git 미초기화 상태면 사용자에게 `git init` 여부 확인 후 진행 (미초기화 시 `HISTORY.md`의 commit 열은 `-`).
@@ -44,18 +44,17 @@ PRD.md의 6 Phase 구현을 5인 전문가 팀으로 조율한다.
 4. `alembic init backend/alembic` → env.py 수정 (geoalchemy2 alembic_helpers, models 자동 import, settings.database_url 주입)
 5. `alembic revision --autogenerate` → **spatial index 중복 라인 수동 제거** (GeoAlchemy2가 GiST 인덱스를 자동 생성하므로 마이그레이션에서 명시 시 DuplicateTable 발생)
 6. `alembic upgrade head` → 3 테이블 + GiST 인덱스 + FK CASCADE 검증
-7. uvicorn 시동 → /health, GET /api/tilesets, 404 확인 + pytest 통합 테스트
+7. uvicorn 시동 → /health, GET /api/tilesets, 404 확인 + 수동 cURL/httpx 점검
 
 **산출물:**
 - `environment.yml`, `scripts/health.sh`, `.gitignore`
 - `backend/` (FastAPI + 모델 + alembic + 첫 migration)
 - `frontend/` (Vite+React, **JavaScript 전용 — `.jsx`/`.js`만**, npm install 완료)
-- `tests/integration/test_smoke.py`
 - `_workspace/{infra,backend,frontend}_*.md`, `_workspace/99_phase1_report.md`
 
 **docker-compose.yml은 생성하지 않는다** (DB는 로컬, 외부 도구는 transient).
 
-## Phase 2: WMTS 파이프라인 (PRD Phase 2)
+## Phase 2: Terrain 파이프라인 (PRD Phase 2)
 
 **실행 모드: 에이전트 팀** — 4명 협업
 
@@ -63,25 +62,15 @@ PRD.md의 6 Phase 구현을 5인 전문가 팀으로 조율한다.
 
 작업:
 1. 파일 업로드 API (`POST /api/tilesets/upload`) (backend)
-2. WMTS worker 함수 (`gdal2tiles` subprocess/Docker) (worker)
-3. infra-engineer가 osgeo/gdal Docker 이미지 검증 (infra)
+2. ctb Docker 이미지 준비 (infra)
+3. worker에 terrain 분기 + layer.json 메타데이터 추출 (worker)
 4. 작업 큐 (BackgroundTasks) (backend)
 5. 정적 타일 서빙 (backend + infra CORS 설정)
-6. 업로드 페이지 동작화 + WMTS 뷰어 (frontend) — **JavaScript 전용 유지**, Cesium은 `vite-plugin-cesium` 활성화로 통합
+6. 업로드 페이지 동작화 + CesiumTerrainProvider 뷰어 (frontend) — **JavaScript 전용 유지**, Cesium은 `vite-plugin-cesium` 활성화로 통합
 
 이 단계 끝에 **첫 end-to-end 검증** — qa-engineer를 별도로 호출하여 Phase 2 QA 실행. 발견 사항 즉시 반영.
 
-## Phase 3: Terrain 파이프라인 (PRD Phase 3)
-
-**실행 모드: 에이전트 팀** — 4명 (Phase 2와 동일 구성 유지 또는 재구성)
-
-작업:
-1. ctb Docker 이미지 준비 (infra)
-2. worker에 terrain 분기 + layer.json 메타데이터 추출 (worker)
-3. CesiumTerrainProvider 뷰어 분기 (frontend)
-4. QA: Phase 3 검증 (qa-engineer)
-
-## Phase 4: 3D Tiles — mago (PRD Phase 4)
+## Phase 3: 3D Tiles — mago (PRD Phase 3)
 
 **실행 모드: 에이전트 팀** — 4명
 
@@ -89,9 +78,9 @@ PRD.md의 6 Phase 구현을 5인 전문가 팀으로 조율한다.
 1. mago-3d-tiler Docker 이미지 (infra)
 2. worker에 3dtiles_mago 분기 + 다양한 입력 타입 처리 (worker)
 3. Cesium3DTileset 뷰어 분기 (frontend)
-4. QA: Phase 4 검증, mago/pg2b3dm 비교 준비
+4. QA: Phase 3 검증, mago/pg2b3dm 비교 준비
 
-## Phase 5: 3D Tiles — pg2b3dm (PRD Phase 5)
+## Phase 4: 3D Tiles — pg2b3dm (PRD Phase 4)
 
 **실행 모드: 에이전트 팀** — 4명 (infra가 PostGIS 확장 작업 비중 큼)
 
@@ -102,14 +91,14 @@ PRD.md의 6 Phase 구현을 5인 전문가 팀으로 조율한다.
 4. backend: 같은 엔드포인트로 tile_type만 분기 (backend, 작은 변경)
 5. QA: mago 결과와 비교, DB 정합성 검증
 
-## Phase 6: 마무리 (PRD Phase 6)
+## Phase 5: 마무리 (PRD Phase 5)
 
 **실행 모드: 에이전트 팀** — 5명 전원
 
 작업:
 1. 에러 처리 강화 (각 영역 담당자)
 2. 빌드 로그 조회 UI (frontend + backend 엔드포인트)
-3. 통합 QA — 4개 파이프라인 회귀 + 사용자 시나리오 (qa-engineer 주도)
+3. 통합 QA — 3개 파이프라인 회귀 + 사용자 시나리오 (qa-engineer 주도)
 4. 최종 산출물 정리, README 작성 (사용자 요청 시)
 
 ## 데이터 전달 프로토콜
@@ -167,14 +156,14 @@ _workspace/
 3. 최종 `_workspace/qa_final_report.md` 산출
 
 ### 부분 재실행
-1. 모든 Phase 완료 후 "WMTS 뷰어에서 타일이 안 보여요" → 오케스트레이터가 frontend-engineer + qa-engineer만 호출
+1. 모든 Phase 완료 후 "Terrain 뷰어에서 타일이 안 보여요" → 오케스트레이터가 frontend-engineer + qa-engineer만 호출
 2. `_workspace/frontend_pages.md` 읽고 변경분만 수정, `qa_findings_phase2.md`에 새 발견 추가
 3. 다른 파이프라인 미영향 확인
 
 ### 에러 흐름
 1. mago 파이프라인 빌드 중 Docker image pull 실패 → infra가 사용자에게 보고
-2. 사용자가 "건너뛰고 pg2b3dm로 진행" 응답 → Phase 4 skip, Phase 5 진행
-3. 최종 보고서에 "Phase 4 미완료" 명시
+2. 사용자가 "건너뛰고 pg2b3dm로 진행" 응답 → Phase 3 skip, Phase 4 진행
+3. 최종 보고서에 "Phase 3 미완료" 명시
 
 ### 후속 작업 (`HISTORY.md` 추적 + git commit)
 1. 첫 실행 종료 후 사용자가 "에러 메시지가 너무 짧아요. 로그 마지막 200줄까지 보여주세요"

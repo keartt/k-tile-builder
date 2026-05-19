@@ -20,12 +20,11 @@ import './Upload.css';
 // inputMode (3dtiles_mago 한정): 'shp' | 'mesh'
 //
 // Step 'detail' 분기:
-//   - wmts / terrain                              : 단일 파일 + 메타데이터
+//   - terrain                                     : 단일 파일 + 메타데이터
 //   - 3dtiles_mago + 'shp' | 3dtiles_pg2b3dm      : zip → inspect → 컬럼 선택 → build_params
 //   - 3dtiles_mago + 'mesh'                       : 단일 파일 (gltf/glb/obj/ifc)
 
 const TILE_TYPE_META = {
-  wmts:             { icon: '🗺️',  desc: '래스터 정사영상 → 2D 타일 (gdal2tiles)' },
   terrain:          { icon: '⛰️',  desc: '래스터 DEM → Cesium quantized-mesh' },
   '3dtiles_mago':   { icon: '🏙️',  desc: 'SHP/glTF 등 3D 메시 → 3D Tiles (mago)' },
   '3dtiles_pg2b3dm':{ icon: '🏢',  desc: 'SHP 폴리곤 → PostGIS ST_Extrude → b3dm' },
@@ -40,7 +39,7 @@ export function Upload() {
   const navigate = useNavigate();
 
   // ---- 공용 폼 상태 ----
-  const [tileType, setTileType] = useState(null);     // 'wmts' | 'terrain' | '3dtiles_mago' | '3dtiles_pg2b3dm' | null
+  const [tileType, setTileType] = useState(null);     // 'terrain' | '3dtiles_mago' | '3dtiles_pg2b3dm' | null
   const [inputMode, setInputMode] = useState(null);   // mago 한정: 'shp' | 'mesh' | null
   const [file, setFile] = useState(null);
   const [name, setName] = useState('');
@@ -728,7 +727,6 @@ function extractErrorMessage(error) {
 }
 
 const ACCEPT_HINTS = {
-  wmts:    'GeoTIFF (.tif/.tiff) 정사영상',
   terrain: 'GeoTIFF (.tif/.tiff) DEM',
   '3dtiles_mago': 'glTF (.gltf/.glb) / OBJ / IFC 등',
   '3dtiles_pg2b3dm': '.shp + .shx + .dbf + .prj 를 묶은 zip',

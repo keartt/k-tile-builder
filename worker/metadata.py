@@ -1,20 +1,17 @@
 """worker.metadata — 빌드 산출물에서 메타데이터(bbox/zoom) 추출.
 
-Phase 2: WMTS 의 ``tilemapresource.xml``.
-Phase 3: Terrain 의 ``layer.json`` (quantized-mesh).
-Phase 4: 3D Tiles (mago) 의 ``tileset.json``.
+Terrain 의 ``layer.json`` (quantized-mesh) / 3D Tiles (mago) 의 ``tileset.json``.
 
 어떤 실패도 raise 하지 않으며, 추출 불가 시
 ``{"bbox": None, "zoom_min": None, "zoom_max": None}`` 를 반환한다 —
-호출자(``worker.wmts`` / ``worker.terrain`` / ``worker.mago``)가 None 을 그대로
-``BuildResult`` 에 채워 넣는다.
+호출자(``worker.terrain`` / ``worker.mago``)가 None 을 그대로 ``BuildResult`` 에
+채워 넣는다.
 """
 
 from __future__ import annotations
 
 import json
 import math
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Optional
 
@@ -22,136 +19,6 @@ from typing import Optional
 # ---------------------------------------------------------------------------
 # 공개 API
 # ---------------------------------------------------------------------------
-
-
-def extract_wmts_metadata(output_path: Path) -> dict:
-    """``tilemapresource.xml`` 을 파싱해 ``{bbox, zoom_min, zoom_max}`` 반환.
-
-    Returns:
-        - 성공: ``{"bbox": GeoJSON Polygon dict, "zoom_min": int, "zoom_max": int}``
-        - 실패: ``{"bbox": None, "zoom_min": None, "zoom_max": None}``
-    """
-    empty = {"bbox": None, "zoom_min": None, "zoom_max": None}
-
-    xml_path = Path(output_path) / "tilemapresource.xml"
-    if not xml_path.exists():
-        return empty
-
-    try:
-        tree = ET.parse(str(xml_path))
-        root = tree.getroot()
-    except (ET.ParseError, OSError):
-        return empty
-
-    bbox = _extract_bbox(root)
-    zoom_min, zoom_max = _extract_zoom_range(root)
-
-    return {
-        "bbox": bbox,
-        "zoom_min": zoom_min,
-        "zoom_max": zoom_max,
-    }
-
-
-# ---------------------------------------------------------------------------
-# 내부 헬퍼
-# ---------------------------------------------------------------------------
-
-
-def _extract_bbox(root: ET.Element) -> Optional[dict]:
-    """``<BoundingBox minx miny maxx maxy/>`` → GeoJSON Polygon (EPSG:4326).
-
-    ``<SRS>`` 또는 ``<TileMap profile>`` 로부터 좌표계를 추정해 mercator/3857 이면
-    4326 으로 변환한다. 그 외(이미 4326)는 그대로 사용.
-    실패 시 ``None``.
-    """
-    bbox_el = root.find("BoundingBox")
-    if bbox_el is None:
-        return None
-
-    try:
-        minx = float(bbox_el.get("minx"))
-        miny = float(bbox_el.get("miny"))
-        maxx = float(bbox_el.get("maxx"))
-        maxy = float(bbox_el.get("maxy"))
-    except (TypeError, ValueError):
-        return None
-
-    # 좌표계 추정
-    srs_text = ""
-    srs_el = root.find("SRS")
-    if srs_el is not None and srs_el.text:
-        srs_text = srs_el.text.strip()
-    profile = (root.get("profile") or "").lower()
-
-    # gdal2tiles는 profile=mercator일 때도 BoundingBox 값을 degree로 기록한다
-    # (SRS 태그는 mercator를 가리켜도 실제 단위는 lat/lng). 따라서 값의 크기를
-    # 1차 기준으로 본다: lat/lng 한계 내면 이미 4326이므로 변환하지 않는다.
-    in_geo_range = (
-        max(abs(minx), abs(maxx)) <= 180.0
-        and max(abs(miny), abs(maxy)) <= 90.0
-    )
-    declared_mercator = (
-        "3857" in srs_text
-        or "900913" in srs_text
-        or "mercator" in srs_text.lower()
-        or profile == "mercator"
-    )
-    is_mercator = (not in_geo_range) and (
-        declared_mercator
-        or max(abs(minx), abs(maxx)) > 180.0
-        or max(abs(miny), abs(maxy)) > 90.0
-    )
-
-    if is_mercator:
-        try:
-            from pyproj import Transformer
-        except ImportError:
-            return None
-        try:
-            transformer = Transformer.from_crs(
-                "EPSG:3857", "EPSG:4326", always_xy=True
-            )
-            minx_ll, miny_ll = transformer.transform(minx, miny)
-            maxx_ll, maxy_ll = transformer.transform(maxx, maxy)
-        except Exception:  # noqa: BLE001 — pyproj 가 다양한 예외 던짐
-            return None
-        minx, miny, maxx, maxy = minx_ll, miny_ll, maxx_ll, maxy_ll
-
-    # GeoJSON Polygon (closed ring, 5 points)
-    return {
-        "type": "Polygon",
-        "coordinates": [
-            [
-                [minx, miny],
-                [maxx, miny],
-                [maxx, maxy],
-                [minx, maxy],
-                [minx, miny],
-            ]
-        ],
-    }
-
-
-def _extract_zoom_range(root: ET.Element) -> tuple[Optional[int], Optional[int]]:
-    """``<TileSets><TileSet order="N"/>...`` → (min, max) order."""
-    tilesets_el = root.find("TileSets")
-    if tilesets_el is None:
-        return None, None
-
-    orders: list[int] = []
-    for ts in tilesets_el.findall("TileSet"):
-        order_str = ts.get("order")
-        if order_str is None:
-            continue
-        try:
-            orders.append(int(order_str))
-        except ValueError:
-            continue
-
-    if not orders:
-        return None, None
-    return min(orders), max(orders)
 
 
 def extract_terrain_metadata(output_path: Path) -> dict:
@@ -468,7 +335,6 @@ def bbox_from_geotiff(source_path: Path) -> Optional[dict]:
 
 
 __all__ = [
-    "extract_wmts_metadata",
     "extract_terrain_metadata",
     "extract_3dtiles_metadata",
     "bbox_from_geotiff",

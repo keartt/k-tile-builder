@@ -15,17 +15,6 @@ from typing import Optional
 
 
 # ---------------------------------------------------------------------------
-# gdal2tiles — "Generating Base Tiles:" 후 progress 표시가 모호하므로
-# 본 phase 는 진행률 미발행 (라인만 forward). 확장 여지를 위해 함수만 유지.
-# ---------------------------------------------------------------------------
-
-
-def parse_gdal2tiles(_line: str) -> Optional[float]:
-    """gdal2tiles 진행률은 본 phase 미지원 — 항상 None."""
-    return None
-
-
-# ---------------------------------------------------------------------------
 # ctb-tile — 자체 progress 라인이 없음. 미발행.
 # ---------------------------------------------------------------------------
 
@@ -107,7 +96,6 @@ def parse_ogr2ogr(_line: str) -> Optional[float]:
 
 
 __all__ = [
-    "parse_gdal2tiles",
     "parse_ctb_tile",
     "parse_mago",
     "parse_pg2b3dm",

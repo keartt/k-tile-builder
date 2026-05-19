@@ -4,7 +4,7 @@ import { api } from './client';
 // snake_case 그대로 유지 (백엔드 미러).
 
 /**
- * @typedef {'wmts' | 'terrain' | '3dtiles_mago' | '3dtiles_pg2b3dm'} TileType
+ * @typedef {'terrain' | '3dtiles_mago' | '3dtiles_pg2b3dm'} TileType
  * @typedef {'pending' | 'building' | 'done' | 'failed'} Status
  *
  * @typedef {{ type: 'Polygon', coordinates: number[][][] }} BboxPolygon

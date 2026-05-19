@@ -3,7 +3,7 @@
 ## 1. 프로젝트 개요
 
 ### 1.1 목적
-사용자가 원천 공간정보 데이터를 업로드하면 자동으로 Cesium에서 사용 가능한 타일(WMTS, Terrain, 3D Tiles)을 생성하고, 생성된 타일을 웹 뷰어에서 즉시 확인할 수 있는 웹 서비스를 구축한다.
+사용자가 원천 공간정보 데이터를 업로드하면 자동으로 Cesium에서 사용 가능한 타일(Terrain, 3D Tiles)을 생성하고, 생성된 타일을 웹 뷰어에서 즉시 확인할 수 있는 웹 서비스를 구축한다.
 
 ### 1.2 한 줄 정의
 **"원천 데이터 업로드 → 타일 자동 생성 → Cesium 뷰어에서 즉시 확인"** 파이프라인을 제공하는 사내/연구용 웹 서비스.
@@ -19,8 +19,7 @@
 ## 2. 범위 (Scope)
 
 ### 2.1 In-scope (이번 단계에서 만들 것)
-- 4가지 타일 빌드 파이프라인:
-  - WMTS (래스터 2D 타일)
+- 3가지 타일 빌드 파이프라인:
   - Terrain (지형 3D 타일)
   - 3D Tiles - 건물 (mago3DTiler 기반)
   - 3D Tiles - 건물 (pg2b3dm 기반, PostGIS 경유)
@@ -41,16 +40,7 @@
 
 ## 3. 원천 데이터 명세
 
-### 3.1 WMTS용 원천 데이터
-- **형식**: GeoTIFF (`.tif`, `.tiff`)
-- **내용**: 항공정사영상 또는 위성영상
-- **좌표계 요구사항**: 좌표계가 부여되어 있어야 함 (EPSG:5186, 5187, 4326, 3857 등)
-- **권장 크기**: 최대 5GB
-- **예시 출처**: 국토지리정보원 정사영상, 공간정보 오픈플랫폼
-- 참고: https://t2ols.tistory.com/21
-- 참고: https://gdal.org/en/stable/programs/gdal2tiles.html
-
-### 3.2 Terrain용 원천 데이터
+### 3.1 Terrain용 원천 데이터
 - **형식**: GeoTIFF (DEM)
 - **내용**: 수치표고모델 (Digital Elevation Model)
 - **좌표계 요구사항**: 좌표계 부여 + 단일 밴드(고도값)
@@ -60,7 +50,7 @@
 - 참고: https://github.com/geo-data/cesium-terrain-builder
 - 참고: https://github.com/tum-gis/cesium-terrain-builder-docker
 
-### 3.3 3D Tiles (건물)용 원천 데이터
+### 3.2 3D Tiles (건물)용 원천 데이터
 **방법 A — mago3DTiler 경로:**
 - 지원 형식: IFC, glTF/GLB, COLLADA(DAE), 3DS, OBJ, CityGML, KML/COLLADA, GeoJSON+높이, SHP+높이
 - 필수 속성: 좌표계, 건물 높이(SHP/GeoJSON 사용 시)
@@ -74,7 +64,7 @@
 - 참고: https://t2ols.tistory.com/43
 - 참고: https://github.com/Geodan/pg2b3dm
 
-### 3.4 공통 메타데이터 (업로드 시 사용자 입력)
+### 3.3 공통 메타데이터 (업로드 시 사용자 입력)
 - 타일셋 이름 (필수)
 - 설명 (선택)
 - 원천 데이터 좌표계 (자동 인식 시도 + 사용자 확인)
@@ -100,12 +90,11 @@
      │                   │
 ┌────▼─────────────┐ ┌───▼──────────────────────────────┐
 │ 로컬 PostgreSQL  │ │ 외부 빌드 도구 (일회성 컨테이너) │
-│ + PostGIS        │ │ - osgeo/gdal (WMTS)              │
-│ + SFCGAL         │ │ - tumgis/ctb (Terrain)           │
-│ (Docker 아님,    │ │ - gaia3d/mago-3d-tiler (3D)      │
-│  호스트 설치)    │◀┤ - geodan/pg2b3dm (3D)            │
-└──────────────────┘ │   ↳ host.docker.internal로       │
-                     │     호스트 DB 접근                │
+│ + PostGIS        │ │ - tumgis/ctb (Terrain)           │
+│ + SFCGAL         │ │ - gaia3d/mago-3d-tiler (3D)      │
+│ (Docker 아님,    │◀┤ - geodan/pg2b3dm (3D)            │
+│  호스트 설치)    │ │   ↳ host.docker.internal로       │
+└──────────────────┘ │     호스트 DB 접근                │
                      └───────────────────────────────────┘
                                   │
                             ┌─────▼──────┐
@@ -128,7 +117,6 @@
   - 접속: `postgresql://k_tile_user:your_password@localhost:5432/k_tile`
   - 동일 접속 정보를 Claude Code MCP 서버(`postgres-ktile`)에 등록하여 단일 진실 유지
 - **타일 빌드 도구** (모두 `docker run --rm` 일회성 호출):
-  - osgeo/gdal (gdal2tiles, WMTS)
   - tumgis/ctb-quantized-mesh (Terrain)
   - gaia3d/mago-3d-tiler (3D Tiles)
   - geodan/pg2b3dm (3D Tiles)
@@ -168,7 +156,7 @@ tilesets (
   id UUID PRIMARY KEY,
   name TEXT NOT NULL,
   description TEXT,
-  tile_type TEXT NOT NULL,  -- 'wmts' | 'terrain' | '3dtiles_mago' | '3dtiles_pg2b3dm'
+  tile_type TEXT NOT NULL,  -- 'terrain' | '3dtiles_mago' | '3dtiles_pg2b3dm'
   status TEXT NOT NULL,     -- 'pending' | 'building' | 'done' | 'failed'
   source_file_path TEXT,
   source_crs TEXT,
@@ -220,8 +208,8 @@ POST /api/tilesets/upload
 - multipart/form-data
 - fields:
   - file: (binary)
-  - name: "서울_정사영상_2024"
-  - tile_type: "wmts"
+  - name: "서울_DEM_2024"
+  - tile_type: "terrain"
   - source_crs: "EPSG:5186"
   - output_crs: "EPSG:4326"
 ```
@@ -247,7 +235,6 @@ POST /api/tilesets/upload
    - Cesium 위젯 전체화면
    - 좌측 패널: 타일 메타데이터, 카메라 이동 컨트롤
    - 타일 유형에 따라 로드 방식 자동 분기:
-     - WMTS → `UrlTemplateImageryProvider`
      - Terrain → `CesiumTerrainProvider`
      - 3D Tiles → `Cesium3DTileset`
 
@@ -262,50 +249,37 @@ POST /api/tilesets/upload
 4. 데이터 모델 + 기본 CRUD API
 5. React 프로젝트 골격 + 라우팅 + API 클라이언트 (`npm install`로 시스템 nodejs 사용)
 
-### Phase 2: WMTS 파이프라인 (가장 단순, MVP) — **진행 보류 (2026-05-18)**
-5. 파일 업로드 API + 저장 ✅
-6. gdal2tiles 호출하는 worker 함수 (subprocess) ✅ (`--s_srs` 전달 포함, 합성 GeoTIFF로 E2E 통과)
-7. 작업 큐 (간단히 시작: BackgroundTasks → 나중에 Celery) ✅
-8. 타일 정적 서빙 ✅
-9. React 업로드 UI + Cesium WMTS 뷰어 ✅
+### Phase 2: Terrain 파이프라인
+6. 파일 업로드 API + 저장
+7. cesium-terrain-builder Docker 이미지 준비
+8. Worker에 terrain 빌드 분기 추가
+9. 작업 큐 (BackgroundTasks → 필요 시 Celery)
+10. 타일 정적 서빙
+11. Cesium Terrain Provider 뷰어 연동
 
-**보류 사유:** 주 데이터 소스인 국토지리정보원 정사영상은 GeoTIFF 태그·`.tfw`/`.prj` 사이드카 없이 배포되며, georef 정보가 한국식 별도 XML(`<정사영상메타데이터>` — 좌표계 EPSG:5186 + 도엽번호 + 지상표본거리)로만 제공된다. GDAL이 이 XML을 인식하지 못해 `gdal2tiles`가 `unknown SRS` 또는 `no georeference`로 종료된다. 임시 워크어라운드(`gdal_translate -a_srs -a_ullr`로 수동 georef 부여)는 가능하나, 서비스화하려면 §11에 적힌 4가지 보강이 필요해 한 phase 분량으로 분리. **Phase 3 (Terrain) 부터 먼저 진행한 뒤 재개**.
+### Phase 3: 3D Tiles 파이프라인 (mago3DTiler)
+12. mago-3d-tiler jar 통합 (Docker화)
+13. SHP/glTF 등 다양한 입력 처리
+14. Cesium 3DTileset 뷰어 연동
 
-### Phase 3: Terrain 파이프라인
-10. cesium-terrain-builder Docker 이미지 준비
-11. Worker에 terrain 빌드 분기 추가
-12. Cesium Terrain Provider 뷰어 연동
-
-### Phase 4: 3D Tiles 파이프라인 (mago3DTiler)
-13. mago-3d-tiler jar 통합 (Docker화)
-14. SHP/glTF 등 다양한 입력 처리
-15. Cesium 3DTileset 뷰어 연동
-
-### Phase 5: 3D Tiles 파이프라인 (pg2b3dm)
-16. PostGIS에 SHP 적재 헬퍼 (ogr2ogr)
-17. 2D 폴리곤 + 높이 → 3D extrude SQL
-18. pg2b3dm 실행 worker
-19. 뷰어 연동
-
-### Phase 6: 마무리
-20. 에러 처리 강화
-21. 빌드 로그 조회 UI
-22. 통합 테스트
+### Phase 4: 3D Tiles 파이프라인 (pg2b3dm)
+15. PostGIS에 SHP 적재 헬퍼 (ogr2ogr)
+16. 2D 폴리곤 + 높이 → 3D extrude SQL
+17. pg2b3dm 실행 worker
+18. 뷰어 연동
 
 ---
 
 ## 9. 검증 방법
 
 ### 9.1 각 파이프라인 검증 데이터
-- **WMTS**: 국토지리정보원 정사영상 샘플 (소용량 GeoTIFF)
 - **Terrain**: SRTM 30m 한반도 일부
 - **3D Tiles (mago)**: 건물 SHP + 높이 속성 → LOD1 박스
 - **3D Tiles (pg2b3dm)**: 동일 SHP를 PostGIS 경로로 처리
 
-### 9.2 자동화 가능한 체크
-- API 통합 테스트 (pytest)
-- 타일셋 빌드 → 결과 디렉토리 존재 + tilemapresource.xml 또는 tileset.json 유효성
-- React 컴포넌트 단위 테스트 (선택)
+### 9.2 수동 검증 체크
+- 타일셋 빌드 → 결과 디렉토리 존재 + `layer.json` 또는 `tileset.json` 유효성
+- Cesium 뷰어에서 정상 렌더링 확인
 
 ---
 
@@ -339,10 +313,4 @@ POST /api/tilesets/upload
 - [ ] 동시 빌드 작업 수 제한 정책
 - [ ] 좌표계 자동 감지 라이브러리 (pyproj? GDAL?) — 초기 디폴트는 GDAL(`osgeo.osr`) + 사용자 확인 입력
 - [ ] Production 호스팅: Nginx 도입 시점 + CORS/리버스 프록시 설정
-- [ ] **WMTS 재개 — 국토지리정보원 정사영상 메타데이터 XML 자동 georef** (Phase 2 보류 사유):
-  - (a) `<정사영상메타데이터>` XML 파서 (`backend/services/ngii_metadata.py` 신설 예상) — `<좌표계>`, `<해당도엽번호>`, `<지상표본거리>` 추출
-  - (b) 도엽번호(8자리, 1:5000) → bbox(EPSG:5186 ULX/ULY/LRX/LRY) 변환 공식 — 모도엽 1:50000을 10×10 분할 규칙. 1개 도엽으로 정답 검증 후 적용
-  - (c) 업로드 폼/저장 레이어: TIFF + XML 동시 업로드 또는 zip 패키지 수용 (`save_upload` 변경 + 멀티파트 필드 추가)
-  - (d) 워커 진입 직전 `gdal_translate -a_srs EPSG:5186 -a_ullr <ULX> <ULY> <LRX> <LRY>` 로 in‑place georef 부여 후 `gdal2tiles` 호출 — 또는 `.tfw`+`.prj` 사이드카 생성 후 그대로 호출
-  - 재개 조건: Phase 3~5가 끝나 가시화 가치를 확보한 시점, 또는 사용자가 별도 데이터 소스(이미 georef 된 GeoTIFF)로 WMTS 수요를 먼저 충족하지 못할 때
 - [ ] DB 비밀번호 관리 — 개발은 placeholder `your_password`, production은 `.env` 분리 필요

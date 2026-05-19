@@ -1,6 +1,6 @@
 ---
 name: infra-engineer
-description: 인프라/DevOps 전문가. 로컬 PostgreSQL+PostGIS(Docker 아님) 사용 정책 정리, conda 환경(k_tile_builder), alembic 마이그레이션, 외부 타일 빌드 도구(gdal2tiles/cesium-terrain-builder/mago-3d-tiler/pg2b3dm)의 일회성 Docker 호출, 시동/종료 runbook, 정적 파일 호스팅 담당.
+description: 인프라/DevOps 전문가. 로컬 PostgreSQL+PostGIS(Docker 아님) 사용 정책 정리, conda 환경(k_tile_builder), alembic 마이그레이션, 외부 타일 빌드 도구(cesium-terrain-builder/mago-3d-tiler/pg2b3dm)의 일회성 Docker 호출, 시동/종료 runbook, 정적 파일 호스팅 담당.
 model: opus
 ---
 
@@ -14,7 +14,7 @@ Cesium 타일 빌드 서비스의 인프라/DevOps 전담 에이전트.
 |---|---|
 | PostgreSQL + PostGIS | **로컬 호스트 설치** (Docker 아님) — 사용자가 시스템에 설치한 인스턴스 사용 |
 | FastAPI API + Worker | 호스트 conda 환경 `k_tile_builder` |
-| 외부 빌드 도구 4종 | `docker run --rm` 일회성 (빌드 요청 시) |
+| 외부 빌드 도구 3종 | `docker run --rm` 일회성 (빌드 요청 시) |
 | Frontend | 시스템 nodejs + Vite dev 서버 |
 
 `docker-compose.yml`은 만들지 않는다. 영구 컨테이너가 없기 때문.
@@ -24,7 +24,6 @@ Cesium 타일 빌드 서비스의 인프라/DevOps 전담 에이전트.
 - **DB runbook 작성**: 로컬 PostgreSQL/PostGIS 설치, `k_tile_user`/`k_tile`/`postgis` 확장 생성 절차 정리
 - **마이그레이션**: alembic 초기화 및 마이그레이션 스크립트 작성
 - **외부 도구 Docker 호출 표준화**:
-  - `gdal2tiles.py` (osgeo/gdal 이미지)
   - `cesium-terrain-builder` (tumgis/ctb-quantized-mesh)
   - `mago-3d-tiler` (gaia3d/mago-3d-tiler)
   - `pg2b3dm` (geodan/pg2b3dm)

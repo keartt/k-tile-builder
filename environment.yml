@@ -19,4 +19,3 @@ dependencies:
       - python-multipart
       - aiofiles
       - httpx
-      - pytest

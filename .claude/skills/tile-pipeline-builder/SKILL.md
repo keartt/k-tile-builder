@@ -1,11 +1,11 @@
 ---
 name: tile-pipeline-builder
-description: Cesium 타일 빌드 4종 파이프라인(WMTS / Terrain / 3DTiles-mago / 3DTiles-pg2b3dm) 구현 가이드. 외부 도구(gdal2tiles, cesium-terrain-builder, mago-3d-tiler, pg2b3dm)를 subprocess/Docker로 호출하고, 좌표계 변환(EPSG:5186/5187→4326), 빌드 산출물 메타데이터(bbox/zoom_min/zoom_max) 추출, PostGIS 3D extrude SQL, 로그 캡처를 다룰 때 반드시 사용. worker/ 디렉토리, build_tile 함수, .tif/.shp/glTF 입력 처리를 만들거나 수정할 때 트리거된다.
+description: Cesium 타일 빌드 3종 파이프라인(Terrain / 3DTiles-mago / 3DTiles-pg2b3dm) 구현 가이드. 외부 도구(cesium-terrain-builder, mago-3d-tiler, pg2b3dm)를 subprocess/Docker로 호출하고, 좌표계 변환(EPSG:5186/5187→4326), 빌드 산출물 메타데이터(bbox/zoom_min/zoom_max) 추출, PostGIS 3D extrude SQL, 로그 캡처를 다룰 때 반드시 사용. worker/ 디렉토리, build_tile 함수, .tif/.shp/glTF 입력 처리를 만들거나 수정할 때 트리거된다.
 ---
 
 # Tile Pipeline Builder
 
-4종 타일 빌드 파이프라인의 공통 골격과 도구별 상세는 references/로 분리.
+3종 타일 빌드 파이프라인의 공통 골격과 도구별 상세는 references/로 분리.
 
 ## 1. 공통 인터페이스
 
@@ -27,7 +27,7 @@ def run_build(tileset_id: UUID) -> None:
 각 파이프라인 함수:
 
 ```python
-# worker/pipelines/{wmts,terrain,mago,pg2b3dm}.py
+# worker/pipelines/{terrain,mago,pg2b3dm}.py
 def build(
     tileset_id: UUID,
     source_file_path: str,
@@ -102,35 +102,14 @@ def ensure_crs(input_path: str, expected_crs: str, output_path: str | None = Non
 
 ```python
 # worker/metadata.py
-import xml.etree.ElementTree as ET
 import json, os
-
-def extract_wmts_metadata(output_path: str) -> dict:
-    """tilemapresource.xml에서 bbox, zoom_min/max 추출."""
-    xml_path = os.path.join(output_path, "tilemapresource.xml")
-    tree = ET.parse(xml_path)
-    root = tree.getroot()
-    bbox_el = root.find("BoundingBox")
-    bbox = {
-        "type": "Polygon",
-        "coordinates": [[
-            [float(bbox_el.get("minx")), float(bbox_el.get("miny"))],
-            [float(bbox_el.get("maxx")), float(bbox_el.get("miny"))],
-            [float(bbox_el.get("maxx")), float(bbox_el.get("maxy"))],
-            [float(bbox_el.get("minx")), float(bbox_el.get("maxy"))],
-            [float(bbox_el.get("minx")), float(bbox_el.get("miny"))],
-        ]]
-    }
-    tilesets = root.find("TileSets").findall("TileSet")
-    levels = [int(t.get("order")) for t in tilesets]
-    return {"bbox": bbox, "zoom_min": min(levels), "zoom_max": max(levels)}
-
-def extract_3dtiles_metadata(output_path: str) -> dict:
-    """tileset.json의 root.boundingVolume.region 또는 box."""
-    ...
 
 def extract_terrain_metadata(output_path: str) -> dict:
     """layer.json의 bounds + maxzoom."""
+    ...
+
+def extract_3dtiles_metadata(output_path: str) -> dict:
+    """tileset.json의 root.boundingVolume.region 또는 box."""
     ...
 ```
 
@@ -140,7 +119,6 @@ def extract_terrain_metadata(output_path: str) -> dict:
 
 | tile_type | reference 파일 |
 |---|---|
-| `wmts` | `references/wmts.md` |
 | `terrain` | `references/terrain.md` |
 | `3dtiles_mago` | `references/3dtiles-mago.md` |
 | `3dtiles_pg2b3dm` | `references/3dtiles-pg2b3dm.md` |

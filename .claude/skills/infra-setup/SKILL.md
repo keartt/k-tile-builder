@@ -1,6 +1,6 @@
 ---
 name: infra-setup
-description: Cesium 타일 빌드 서비스의 인프라 구성. 로컬 PostgreSQL+PostGIS 사용 정책(Docker 아님), conda 환경(k_tile_builder), alembic 마이그레이션, 외부 빌드 도구(gdal2tiles/cesium-terrain-builder/mago-3d-tiler/pg2b3dm)의 Docker 일회성 호출, 정적 파일 호스팅, 시동/종료 절차를 다룰 때 반드시 사용. environment.yml, alembic, 시동 스크립트, .env, Nginx 설정을 만들거나 수정할 때 트리거된다.
+description: Cesium 타일 빌드 서비스의 인프라 구성. 로컬 PostgreSQL+PostGIS 사용 정책(Docker 아님), conda 환경(k_tile_builder), alembic 마이그레이션, 외부 빌드 도구(cesium-terrain-builder/mago-3d-tiler/pg2b3dm)의 Docker 일회성 호출, 정적 파일 호스팅, 시동/종료 절차를 다룰 때 반드시 사용. environment.yml, alembic, 시동 스크립트, .env, Nginx 설정을 만들거나 수정할 때 트리거된다.
 ---
 
 # Infra Setup
@@ -14,7 +14,7 @@ Cesium 타일 빌드 서비스의 인프라 자산과 시동 절차를 정의한
 | **PostgreSQL + PostGIS** | **로컬 호스트 설치** (Docker 아님) | 사용자가 미리 설치/시동, 이 프로젝트는 단순 클라이언트 |
 | **FastAPI API** | 호스트 conda 환경 `k_tile_builder` | uvicorn 직접 실행 |
 | **Worker** | API 프로세스 내부 `BackgroundTasks` | 별도 프로세스 없음 (Phase 초기) |
-| **외부 빌드 도구** (gdal2tiles, ctb, mago-3d-tiler, pg2b3dm) | `docker run --rm` **일회성** | 빌드 요청 시마다 컨테이너 띄움 → 종료 시 자동 제거 |
+| **외부 빌드 도구** (ctb, mago-3d-tiler, pg2b3dm) | `docker run --rm` **일회성** | 빌드 요청 시마다 컨테이너 띄움 → 종료 시 자동 제거 |
 | **React Frontend** | 시스템 nodejs + Vite dev 서버 | `npm run dev` |
 
 > **docker-compose.yml은 생성하지 않는다.** DB가 로컬 설치고 외부 도구는 transient라 compose가 관리할 영구 컨테이너가 없다.
@@ -133,20 +133,13 @@ DB는 이미 systemd/launchd가 부팅 시 자동 시동하므로 매번 명령 
 - API: `Ctrl+C` (uvicorn)
 - Frontend: `Ctrl+C` (vite)
 - DB: 평소엔 끄지 않음. 종료하려면 `brew services stop postgresql@16` / `sudo systemctl stop postgresql`
-- 외부 도구 컨테이너: `--rm`이라 빌드 종료 시 자동 제거. 단, 중단된 빌드의 잔존 컨테이너는 `docker ps -a | grep -E "gdal|ctb|mago|pg2b3dm"` 후 수동 정리.
+- 외부 도구 컨테이너: `--rm`이라 빌드 종료 시 자동 제거. 단, 중단된 빌드의 잔존 컨테이너는 `docker ps -a | grep -E "ctb|mago|pg2b3dm"` 후 수동 정리.
 
 ## 4. 외부 도구 Docker 호출 패턴 (참고)
 
 worker가 subprocess로 호출. 직접 시동하지 않음 — 빌드 요청 시마다 transient.
 
 ```bash
-# WMTS: gdal2tiles
-docker run --rm \
-  -v ${SOURCE_DIR}:/data/src:ro \
-  -v ${OUTPUT_DIR}:/data/out \
-  osgeo/gdal:ubuntu-small-3.8.0 \
-  gdal2tiles.py -z 8-18 -p mercator /data/src/input.tif /data/out
-
 # Terrain: cesium-terrain-builder
 docker run --rm \
   -v ${SOURCE_DIR}:/data/src:ro \

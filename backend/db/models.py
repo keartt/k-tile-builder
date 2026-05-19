@@ -24,7 +24,7 @@ class Tileset(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(Text, nullable=False)
     description = Column(Text)
-    # enum: 'wmts' | 'terrain' | '3dtiles_mago' | '3dtiles_pg2b3dm'
+    # enum: 'terrain' | '3dtiles_mago' | '3dtiles_pg2b3dm'
     tile_type = Column(String, nullable=False)
     # enum: 'pending' | 'building' | 'done' | 'failed'
     status = Column(String, nullable=False, default="pending")

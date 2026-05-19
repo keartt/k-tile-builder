@@ -100,7 +100,6 @@ def build_tile(
     """타일셋 단건 빌드.
 
     ``tile_type`` 에 따라:
-      * ``"wmts"``               → ``worker.wmts.build_wmts`` 호출
       * ``"terrain"``            → ``worker.terrain.build_terrain`` 호출
       * ``"3dtiles_mago"``       → ``worker.mago.build_mago`` 호출
       * ``"3dtiles_pg2b3dm"``    → ``worker.pg2b3dm.build_pg2b3dm`` 호출
@@ -119,8 +118,8 @@ def build_tile(
         source_file_path: 원천 파일 경로 (절대/상대 모두 허용 — 내부에서 resolve).
         output_path: 산출물 디렉토리 (절대/상대 모두 허용 — 내부에서 resolve).
             기존 내용이 있으면 ``rm -rf`` 후 재생성한다.
-        source_crs: 입력 CRS (``"EPSG:5186"`` 형식). WMTS의 경우 gdal2tiles 가
-            입력 GeoTIFF의 SRS를 자동 사용하므로 ``None`` 도 허용.
+        source_crs: 입력 CRS (``"EPSG:5186"`` 형식). 입력 파일에 내장 SRS 가
+            있으면 ``None`` 으로도 동작 가능.
         output_crs: 출력 CRS. 기본 ``"EPSG:4326"``.
         params: tile_type 별 추가 옵션. (mago / pg2b3dm 가 사용)
 
@@ -146,13 +145,7 @@ def build_tile(
         logger.start("build_init", text=f"tile_type={tile_type} tileset_id={tileset_id}")
 
         result: BuildResult
-        if tile_type == "wmts":
-            # 지연 import — terrain/3dtiles_* 호출 시 worker.wmts 의존성을
-            # 로드하지 않게 (역으로 그 반대도 마찬가지)
-            from worker.wmts import build_wmts
-
-            result = build_wmts(src, out, source_crs, logger=logger)
-        elif tile_type == "terrain":
+        if tile_type == "terrain":
             # 지연 import — Phase 3 추가
             from worker.terrain import build_terrain
 

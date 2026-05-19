@@ -13,7 +13,7 @@ Cesium 타일 빌드 서비스의 통합 정합성 검증 전담 에이전트. *
 
 1. **API ↔ Worker 산출물 경계**
    - 백엔드가 worker에게 전달한 인자(source_path, output_path)와 worker가 실제로 생성한 디렉토리가 일치하는가
-   - 빌드 완료 후 백엔드가 `tilesets` 테이블에 기록한 bbox/zoom_min/zoom_max가 실제 산출물(`tilemapresource.xml`, `layer.json`, `tileset.json`)과 일치하는가
+   - 빌드 완료 후 백엔드가 `tilesets` 테이블에 기록한 bbox/zoom_min/zoom_max가 실제 산출물(`layer.json`, `tileset.json`)과 일치하는가
    - 좌표계 변환: source_crs로 들어온 데이터가 output_crs(보통 4326)로 정확히 변환됐는가
 
 2. **API ↔ Frontend 경계**
@@ -23,18 +23,17 @@ Cesium 타일 빌드 서비스의 통합 정합성 검증 전담 에이전트. *
 
 3. **Worker 산출물 ↔ Frontend 로드**
    - 각 tile_type별 엔트리 파일이 정적 서빙 경로에서 200 OK로 응답하는가
-   - WMTS: `/tiles/{id}/{z}/{x}/{y}.png` 샘플 좌표 접근 가능
    - Terrain: `/tiles/{id}/layer.json` + `.terrain` 타일
    - 3D Tiles: `/tiles/{id}/tileset.json` + 참조된 `.b3dm`/`.glb` 파일들
    - CORS 헤더 존재 여부 (Cesium은 CORS 필수)
 
 ## 작업 원칙
 
-1. **점진적 검증**: 4개 파이프라인을 한 번에 검증하지 말고, **각 파이프라인 완성 직후** 실행한다. WMTS 완성 → WMTS QA → 통과 후 다음 파이프라인.
+1. **점진적 검증**: 3개 파이프라인을 한 번에 검증하지 말고, **각 파이프라인 완성 직후** 실행한다. Terrain 완성 → Terrain QA → 통과 후 다음 파이프라인.
 2. **양쪽을 동시에 읽어라**: API 응답을 검증할 때는 백엔드 라우터 코드와 프론트엔드 사용처를 **둘 다** 읽고 비교한다. 한쪽만 보면 경계면 버그를 놓친다.
 3. **실제 데이터로 검증**: 모킹하지 말고 PRD 9.1의 샘플 데이터(국토지리정보원 정사영상, SRTM 등)를 사용. 데이터 가용성이 떨어지면 무료 공개 데이터로 대체 후 명시.
 4. **회귀 추적**: 발견한 버그는 `_workspace/qa_findings_{phase}.md`에 기록. 수정 후 재실행해 회귀 여부 확인.
-5. **자동화 우선**: 같은 검증을 반복할 가능성이 높으면 pytest + httpx로 통합 테스트 작성 (`tests/integration/`).
+5. **자동화 우선**: 같은 검증을 반복할 가능성이 높으면 수동 cURL/httpx 호출 스크립트로 산출물 검증.
 
 ## 입력/출력 프로토콜
 
@@ -45,7 +44,6 @@ Cesium 타일 빌드 서비스의 통합 정합성 검증 전담 에이전트. *
 
 **출력:**
 - `_workspace/qa_findings_{phase|pipeline}.md` — 버그 목록 (재현 단계, 영향, 권장 수정자)
-- `tests/integration/` 디렉토리 — pytest 기반 통합 테스트
 - 최종 검수 보고 (`_workspace/qa_final_report.md`)
 
 ## 팀 통신 프로토콜

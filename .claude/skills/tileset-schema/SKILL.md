@@ -12,7 +12,6 @@ description: Cesium 타일 빌드 서비스의 공통 데이터 스키마와 명
 ### `tile_type`
 | 값 | 의미 | 외부 도구 |
 |---|---|---|
-| `wmts` | 래스터 2D 타일 | gdal2tiles.py |
 | `terrain` | 지형 3D 타일 (quantized-mesh) | cesium-terrain-builder |
 | `3dtiles_mago` | 3D Tiles (mago 경로) | mago-3d-tiler |
 | `3dtiles_pg2b3dm` | 3D Tiles (PostGIS 경유) | pg2b3dm |
@@ -57,9 +56,9 @@ CREATE TABLE tilesets (
 ```json
 {
   "id": "550e8400-e29b-41d4-a716-446655440000",
-  "name": "서울_정사영상_2024",
-  "description": "국토지리정보원 샘플",
-  "tile_type": "wmts",
+  "name": "서울_DEM_2024",
+  "description": "국토지리정보원 5m DEM 샘플",
+  "tile_type": "terrain",
   "status": "done",
   "source_crs": "EPSG:5186",
   "output_crs": "EPSG:4326",
@@ -67,12 +66,12 @@ CREATE TABLE tilesets (
     "type": "Polygon",
     "coordinates": [[[126.9,37.5],[127.0,37.5],[127.0,37.6],[126.9,37.6],[126.9,37.5]]]
   },
-  "zoom_min": 8,
-  "zoom_max": 18,
+  "zoom_min": 0,
+  "zoom_max": 14,
   "created_at": "2026-05-18T10:00:00Z",
   "updated_at": "2026-05-18T10:15:00Z",
   "error_message": null,
-  "viewer_url_template": "/tiles/{id}/{z}/{x}/{y}.png"
+  "viewer_url_template": "/tiles/{id}"
 }
 ```
 
@@ -86,7 +85,6 @@ CREATE TABLE tilesets (
 
 | tile_type | URL 패턴 | Cesium API |
 |---|---|---|
-| `wmts` | `/tiles/{id}/{z}/{x}/{y}.png` | `UrlTemplateImageryProvider` |
 | `terrain` | `/tiles/{id}` (layer.json 자동 탐색) | `CesiumTerrainProvider` |
 | `3dtiles_mago` | `/tiles/{id}/tileset.json` | `Cesium3DTileset` |
 | `3dtiles_pg2b3dm` | `/tiles/{id}/tileset.json` | `Cesium3DTileset` |
@@ -100,7 +98,6 @@ storage/
 │       └── {original_filename}       # 원천 파일 (GeoTIFF, SHP+사이드카, glTF 등)
 └── tiles/
     └── {tileset_id}/                  # output_path
-        ├── (wmts) {z}/{x}/{y}.png + tilemapresource.xml
         ├── (terrain) layer.json + {z}/{x}/{y}.terrain
         └── (3dtiles) tileset.json + content/*.b3dm
 ```

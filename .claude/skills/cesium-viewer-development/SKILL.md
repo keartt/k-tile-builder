@@ -52,7 +52,7 @@ frontend/
 // src/api/tilesets.js 상단
 
 /**
- * @typedef {'wmts' | 'terrain' | '3dtiles_mago' | '3dtiles_pg2b3dm'} TileType
+ * @typedef {'terrain' | '3dtiles_mago' | '3dtiles_pg2b3dm'} TileType
  * @typedef {'pending' | 'building' | 'done' | 'failed'} TilesetStatus
  *
  * @typedef {{ type: 'Polygon', coordinates: number[][][] }} BBox
@@ -79,10 +79,9 @@ camelCase 변환은 하지 않는다 — API와 동일하게 유지하여 mismat
 
 상수는 `src/constants/tileTypes.js`에서 단일 관리:
 ```js
-export const TILE_TYPES = ['wmts', 'terrain', '3dtiles_mago', '3dtiles_pg2b3dm'];
+export const TILE_TYPES = ['terrain', '3dtiles_mago', '3dtiles_pg2b3dm'];
 export const TILESET_STATUSES = ['pending', 'building', 'done', 'failed'];
 export const TILE_TYPE_LABELS = {
-  wmts: 'WMTS (래스터 2D)',
   terrain: 'Terrain (지형 3D)',
   '3dtiles_mago': '3D Tiles (mago)',
   '3dtiles_pg2b3dm': '3D Tiles (pg2b3dm)',
@@ -196,16 +195,6 @@ export function CesiumViewer({ tileset }) {
 
     (async () => {
       switch (tileset.tile_type) {
-        case 'wmts': {
-          const provider = new Cesium.UrlTemplateImageryProvider({
-            url: `${API_BASE}/tiles/${tileset.id}/{z}/{x}/{y}.png`,
-            minimumLevel: tileset.zoom_min ?? 0,
-            maximumLevel: tileset.zoom_max ?? 18,
-          });
-          viewer.imageryLayers.addImageryProvider(provider);
-          zoomToBBox(viewer, tileset.bbox);
-          break;
-        }
         case 'terrain': {
           const provider = await Cesium.CesiumTerrainProvider.fromUrl(
             `${API_BASE}/tiles/${tileset.id}`,
@@ -256,7 +245,7 @@ import { TILE_TYPES, TILE_TYPE_LABELS } from '../constants/tileTypes';
 
 export function Upload() {
   const navigate = useNavigate();
-  const [tileType, setTileType] = useState('wmts');
+  const [tileType, setTileType] = useState('terrain');
   const [name, setName] = useState('');
   const [sourceCrs, setSourceCrs] = useState('');
   const [file, setFile] = useState(null);

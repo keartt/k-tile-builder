@@ -11,7 +11,6 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000';
 const STAGE_LABELS = {
   build_init: '초기화',
   build_finalize: '메타데이터 추출',
-  wmts_gdal2tiles: 'WMTS — gdal2tiles',
   terrain_pass1: 'Terrain — pass 1',
   terrain_pass2: 'Terrain — pass 2',
   terrain_layer_patch: 'Terrain — layer.json patch',
