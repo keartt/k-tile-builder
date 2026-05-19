@@ -16,6 +16,7 @@ dependencies:
       - alembic
       - pydantic>=2
       - pydantic-settings
+      - python-dotenv      # 루트 .env 로드 (backend/config.py)
       - python-multipart
       - aiofiles
       - httpx

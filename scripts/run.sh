@@ -28,6 +28,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 LOG_DIR="$PROJECT_ROOT/logs"
 
+# 루트 .env 를 단일 환경변수 소스로 사용 (backend / frontend / 본 스크립트 공통).
+# 파일이 없으면 조용히 통과. 셸에 이미 export 된 변수는 .env 로 덮어쓰지 않는다.
+if [ -f "$PROJECT_ROOT/.env" ]; then
+  set -a
+  # shellcheck source=/dev/null
+  . "$PROJECT_ROOT/.env"
+  set +a
+fi
+
 ENV_NAME="${ENV_NAME:-k_tile_builder}"
 API_HOST="${API_HOST:-127.0.0.1}"
 API_PORT="${API_PORT:-8000}"
