@@ -51,6 +51,10 @@ mimetypes.add_type("application/octet-stream", ".terrain")
 # 1.1 출력을 직접 업로드/빌드할 경우 .glb 가 text/plain 으로 떨어져 Cesium 이
 # 파싱 실패한다. 표준 IANA MIME 인 model/gltf-binary 로 명시.
 mimetypes.add_type("model/gltf-binary", ".glb")
+# Phase 5: pg2b3dm 2.27 산출물은 3D Tiles 1.1 implicit tiling 기본 — content/*.glb
+# 외에 subtrees/*.subtree 파일을 함께 만들고 tileset.json 의 implicit availability
+# 가 이를 참조한다. 명시 등록 없으면 text/plain 으로 떨어져 Cesium 이 파싱 실패.
+mimetypes.add_type("application/octet-stream", ".subtree")
 
 
 app = FastAPI(

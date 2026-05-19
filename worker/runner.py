@@ -141,14 +141,11 @@ def build_tile(
             return build_mago(src, out, source_crs, params)
 
         if tile_type == "3dtiles_pg2b3dm":
-            return BuildResult(
-                status="failed",
-                bbox=None,
-                zoom_min=None,
-                zoom_max=None,
-                log="",
-                error_message="3dtiles_pg2b3dm not implemented in Phase 4",
-            )
+            # 지연 import — Phase 5 추가. pg2b3dm 은 psycopg2 / SFCGAL 등 다른
+            # 분기에는 불필요한 의존성을 가져오므로 분기 진입 시점에만 로드.
+            from worker.pg2b3dm import build_pg2b3dm
+
+            return build_pg2b3dm(tileset_id, src, out, source_crs, params)
 
         return BuildResult(
             status="failed",

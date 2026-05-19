@@ -36,6 +36,13 @@
   color: var(--color-ink-muted-80);
 }
 
+.upload-step__hint {
+  font-size: var(--type-caption);
+  line-height: var(--type-caption-lh);
+  letter-spacing: var(--type-caption-tracking);
+  color: var(--color-ink-muted-48);
+}
+
 /* Step 1 — tile type 카드 4개 */
 .tile-type-grid {
   display: grid;
@@ -107,13 +114,6 @@
   letter-spacing: var(--type-caption-tracking);
   color: var(--color-ink-muted-80);
   margin-top: auto;
-}
-
-.tile-type-card__pending {
-  margin-top: auto;
-  font-size: var(--type-fine-print);
-  letter-spacing: var(--type-fine-print-tracking);
-  color: var(--color-ink-muted-48);
 }
 
 /* Step 2 — 입력 형식 토글 (3dtiles_mago 일 때) */

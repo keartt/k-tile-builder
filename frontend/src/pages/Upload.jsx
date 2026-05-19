@@ -19,19 +19,21 @@ import './Upload.css';
 // inputMode (3dtiles_mago 한정): 'shp' | 'mesh'
 //
 // Step 'detail' 분기:
-//   - wmts / terrain        : 단일 파일 + 메타데이터
-//   - 3dtiles_mago + 'shp'  : zip → inspect → 컬럼 선택 → build_params
-//   - 3dtiles_mago + 'mesh' : 단일 파일 (gltf/glb/obj/ifc)
-//   - 3dtiles_pg2b3dm       : 안내 (Phase 5)
+//   - wmts / terrain                              : 단일 파일 + 메타데이터
+//   - 3dtiles_mago + 'shp' | 3dtiles_pg2b3dm      : zip → inspect → 컬럼 선택 → build_params
+//   - 3dtiles_mago + 'mesh'                       : 단일 파일 (gltf/glb/obj/ifc)
 
 const TILE_TYPE_META = {
   wmts:             { icon: '🗺️',  desc: '래스터 정사영상 → 2D 타일 (gdal2tiles)' },
   terrain:          { icon: '⛰️',  desc: '래스터 DEM → Cesium quantized-mesh' },
   '3dtiles_mago':   { icon: '🏙️',  desc: 'SHP/glTF 등 3D 메시 → 3D Tiles (mago)' },
-  '3dtiles_pg2b3dm':{ icon: '🏢',  desc: 'PostGIS 폴리곤 → b3dm (Phase 5)' },
+  '3dtiles_pg2b3dm':{ icon: '🏢',  desc: 'SHP 폴리곤 → PostGIS ST_Extrude → b3dm' },
 };
 
-const PG2B3DM_DISABLED = true;
+// SHP 컬럼 선택 흐름을 공유하는 케이스(3dtiles_mago+shp / 3dtiles_pg2b3dm) 식별 헬퍼
+function isShpFlow(tileType, inputMode) {
+  return (tileType === '3dtiles_mago' && inputMode === 'shp') || tileType === '3dtiles_pg2b3dm';
+}
 
 export function Upload() {
   const navigate = useNavigate();
@@ -101,7 +103,6 @@ export function Upload() {
 
   // ---- 핸들러 ----
   const handleTileTypeSelect = (t) => {
-    if (t === '3dtiles_pg2b3dm' && PG2B3DM_DISABLED) return;
     setTileType(t);
     // mode 자동 진행 (3dtiles_mago 외엔 mode 단계 스킵)
     if (t !== '3dtiles_mago') setInputMode(null);
@@ -116,8 +117,8 @@ export function Upload() {
   const handleFileSelected = (f) => {
     setFile(f);
     setProgress(0);
-    // SHP 모드면 즉시 inspect
-    if (tileType === '3dtiles_mago' && inputMode === 'shp') {
+    // SHP 컬럼 선택 흐름(mago+shp / pg2b3dm)이면 즉시 inspect
+    if (isShpFlow(tileType, inputMode)) {
       setInspect(null);
       inspectMutation.mutate(f);
     }
@@ -133,6 +134,7 @@ export function Upload() {
       } else {
         setTileType(null);
         setFile(null);
+        setInspect(null);
       }
       return;
     }
@@ -226,7 +228,6 @@ function StepType({ tileType, onSelect }) {
       <div className="tile-type-grid">
         {TILE_TYPES.map((t) => {
           const meta = TILE_TYPE_META[t];
-          const disabled = t === '3dtiles_pg2b3dm' && PG2B3DM_DISABLED;
           const selected = tileType === t;
           const classes = ['tile-type-card', selected ? 'tile-type-card--selected' : '']
             .filter(Boolean)
@@ -237,15 +238,11 @@ function StepType({ tileType, onSelect }) {
               type="button"
               className={classes}
               onClick={() => onSelect(t)}
-              disabled={disabled}
               aria-pressed={selected}
             >
               <span className="tile-type-card__icon" aria-hidden="true">{meta.icon}</span>
               <span className="tile-type-card__label">{TILE_TYPE_LABELS[t]}</span>
               <span className="tile-type-card__desc">{meta.desc}</span>
-              {disabled && (
-                <span className="tile-type-card__pending">Phase 5 예정 — 비활성</span>
-              )}
             </button>
           );
         })}
@@ -290,7 +287,7 @@ function StepMode({ inputMode, onSelect, onBack }) {
 function StepDetail(props) {
   const { tileType, inputMode } = props;
 
-  if (tileType === '3dtiles_mago' && inputMode === 'shp') {
+  if (isShpFlow(tileType, inputMode)) {
     return <DetailShp {...props} />;
   }
   return <DetailSimple {...props} />;
@@ -345,6 +342,7 @@ function DetailSimple({
 
 // ---- SHP 컬럼 선택 흐름 ----
 function DetailShp({
+  tileType,
   file, onFileSelected,
   name, setName, sourceCrs, setSourceCrs, description, setDescription,
   inspect, inspectPending, inspectError,
@@ -355,6 +353,7 @@ function DetailShp({
   uploadPending, uploadError, progress, canSubmit, onBack, onSubmit,
 }) {
   const numericColumns = (inspect?.columns ?? []).filter((c) => c.numeric);
+  const isPg2b3dm = tileType === '3dtiles_pg2b3dm';
 
   return (
     <form className="upload-step" onSubmit={onSubmit}>
@@ -363,6 +362,11 @@ function DetailShp({
         <p className="upload-step__subtitle">
           .shp + .shx + .dbf + .prj 를 zip 으로 묶어 업로드하면 컬럼 목록을 보여드립니다.
         </p>
+        {isPg2b3dm && (
+          <p className="upload-step__hint">
+            PostGIS 에 적재 후 SFCGAL ST_Extrude 로 3D Tiles 를 생성합니다.
+          </p>
+        )}
       </div>
 
       <Card>
@@ -614,7 +618,8 @@ function computeCanSubmit({ tileType, inputMode, file, inspect, name, heightColu
   if (!tileType) return false;
   if (!name || name.trim().length === 0) return false;
 
-  if (tileType === '3dtiles_mago' && inputMode === 'shp') {
+  // SHP 컬럼 선택 흐름(mago+shp / pg2b3dm): inspect 응답 + heightColumn 필수
+  if (isShpFlow(tileType, inputMode)) {
     if (!inspect) return false;
     if (!heightColumn) return false;
     return true;
@@ -625,7 +630,8 @@ function computeCanSubmit({ tileType, inputMode, file, inspect, name, heightColu
 }
 
 function computeBuildParams({ tileType, inputMode, heightColumn, altitudeColumn, heightScale, heightDefault }) {
-  if (tileType !== '3dtiles_mago' || inputMode !== 'shp') return null;
+  // SHP 컬럼 선택 흐름에서만 build_params 생성
+  if (!isShpFlow(tileType, inputMode)) return null;
   if (!heightColumn) return null;
   /** @type {import('../api/tilesets').BuildParams} */
   const params = {
@@ -659,5 +665,5 @@ const ACCEPT_HINTS = {
   wmts:    'GeoTIFF (.tif/.tiff) 정사영상',
   terrain: 'GeoTIFF (.tif/.tiff) DEM',
   '3dtiles_mago': 'glTF (.gltf/.glb) / OBJ / IFC 등',
-  '3dtiles_pg2b3dm': 'PostGIS 연결 (Phase 5)',
+  '3dtiles_pg2b3dm': '.shp + .shx + .dbf + .prj 를 묶은 zip',
 };
