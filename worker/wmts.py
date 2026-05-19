@@ -6,17 +6,20 @@
 
 참고:
 - ``_workspace/infra_tool_invocations.md`` §1
+- ``_workspace/h027_build_log_stream_contract.md`` §4 (stage 식별자)
 - ``.claude/skills/tile-pipeline-builder/references/wmts.md``
 """
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 from typing import Optional
 
 from worker.metadata import extract_wmts_metadata
 from worker.runner import BuildResult, _tail
+from worker.services.build_logger import BuildLogger
+from worker.services.process_streaming import run_streaming
+from worker.services.progress_parsers import parse_gdal2tiles
 
 
 # ---------------------------------------------------------------------------
@@ -31,6 +34,9 @@ ZOOM_RANGE = "8-18"
 # PRD §10: mago/ctb 는 수십 분, 일반 GeoTIFF gdal2tiles 는 수 분이지만 여유.
 TIMEOUT_SECONDS = 30 * 60  # 30분
 
+# H027 contract §4 stage 식별자.
+STAGE_GDAL2TILES = "wmts_gdal2tiles"
+
 
 # ---------------------------------------------------------------------------
 # 빌드 함수
@@ -41,6 +47,7 @@ def build_wmts(
     source_file_path: Path,
     output_path: Path,
     source_crs: Optional[str] = None,
+    logger: Optional[BuildLogger] = None,
 ) -> BuildResult:
     """WMTS 타일 생성.
 
@@ -50,6 +57,7 @@ def build_wmts(
             로 이미 비워진 상태가 전제.
         source_crs: 입력 CRS (``"EPSG:5186"`` 형식). 지정되면 ``--s_srs`` 로
             gdal2tiles 에 전달된다. 비어 있으면 입력 파일의 내장 SRS 에 의존.
+        logger: H027 BuildLogger. None 이면 라인 스트리밍 emit 없이 capture only.
 
     Returns:
         BuildResult.
@@ -59,10 +67,13 @@ def build_wmts(
     out = Path(output_path).resolve()
 
     if not src.exists():
+        msg = f"source file not found: {src}"
+        if logger is not None:
+            logger.error(msg)
         return BuildResult(
             status="failed",
             log="",
-            error_message=f"source file not found: {src}",
+            error_message=msg,
         )
 
     src_dir = src.parent
@@ -98,35 +109,27 @@ def build_wmts(
         "/data/out",
     ]
 
-    try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=TIMEOUT_SECONDS,
-            check=False,  # rc 검사는 아래에서 직접 수행
-        )
-    except subprocess.TimeoutExpired as exc:
-        partial = (exc.stdout or "") + "\n" + (exc.stderr or "")
-        if isinstance(partial, bytes):  # text=True 라 보통 str
-            partial = partial.decode("utf-8", errors="replace")
-        return BuildResult(
-            status="failed",
-            log=_tail(partial, 200),
-            error_message=f"gdal2tiles timed out after {TIMEOUT_SECONDS}s",
-        )
-    except FileNotFoundError as exc:
-        # docker CLI 자체가 없는 경우 (개발 환경 사고)
-        return BuildResult(
-            status="failed",
-            log="",
-            error_message=f"docker not available: {exc}",
-        )
+    if logger is not None:
+        logger.start(STAGE_GDAL2TILES)
 
-    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    rc, combined, hint = run_streaming(
+        cmd,
+        timeout=TIMEOUT_SECONDS,
+        logger=logger,
+        progress_parser=parse_gdal2tiles,
+        label="gdal2tiles",
+    )
     log_tail = _tail(combined, 200)
 
-    if proc.returncode != 0:
+    if rc == -1 and hint is not None:
+        # timeout 또는 docker missing — hint 에 사유.
+        return BuildResult(
+            status="failed",
+            log=log_tail,
+            error_message=hint,
+        )
+
+    if rc != 0:
         # 자주 발생하는 케이스 — gdal2tiles 의 "unknown SRS" 메시지를 발췌해
         # 사용자가 source_crs 누락임을 즉시 알아채도록 한다.
         if "unknown SRS" in combined or "Input file has unknown SRS" in combined:
@@ -140,7 +143,7 @@ def build_wmts(
                 "Re-export with embedded geo tags, or upload sidecar files (.tfw + .prj / .aux.xml)."
             )
         else:
-            err = f"gdal2tiles exited with code {proc.returncode}"
+            err = f"gdal2tiles exited with code {rc}"
         return BuildResult(
             status="failed",
             log=log_tail,
@@ -160,4 +163,10 @@ def build_wmts(
     )
 
 
-__all__ = ["build_wmts", "GDAL_IMAGE", "ZOOM_RANGE", "TIMEOUT_SECONDS"]
+__all__ = [
+    "build_wmts",
+    "GDAL_IMAGE",
+    "ZOOM_RANGE",
+    "TIMEOUT_SECONDS",
+    "STAGE_GDAL2TILES",
+]

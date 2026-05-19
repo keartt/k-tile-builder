@@ -24,12 +24,14 @@ def test_runner_dispatches_to_build_pg2b3dm(monkeypatch, tmp_path: Path) -> None
 
     captured: dict = {}
 
-    def fake_build_pg2b3dm(tileset_id, src, out, source_crs, params):
+    def fake_build_pg2b3dm(tileset_id, src, out, source_crs, params, **kwargs):
+        # H027 이후 runner 가 logger=BuildLogger 를 키워드로 전달 — **kwargs 로 흡수.
         captured["tileset_id"] = tileset_id
         captured["src"] = Path(src)
         captured["out"] = Path(out)
         captured["source_crs"] = source_crs
         captured["params"] = params
+        captured["logger"] = kwargs.get("logger")
         return runner.BuildResult(
             status="done",
             bbox=None,

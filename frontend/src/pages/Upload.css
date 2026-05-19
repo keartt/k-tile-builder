@@ -237,6 +237,21 @@
   margin-left: auto;
 }
 
+/* 빌드 완료 CTA 영역 */
+.upload-build-done {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-canvas);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-lg);
+}
+
+.upload-foot--center {
+  justify-content: center;
+}
+
 /* SHP step layout: 2-column on desktop */
 .shp-layout {
   display: grid;

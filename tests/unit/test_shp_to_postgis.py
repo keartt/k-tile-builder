@@ -2,11 +2,13 @@
 
 ogr2ogr / PostgreSQL 가용성을 가정하지 않는다 — subprocess 호출과 dsn 파싱만 검증.
 실제 DB 적재는 `tests/integration/test_pg2b3dm_pipeline.py` 에서 graceful skip 으로 검증.
+
+H027 리팩토링 이후 ``load_to_stage`` 는 ``worker.services.process_streaming.run_streaming``
+헬퍼를 사용한다. 테스트는 그 헬퍼를 monkeypatch 하여 docker 의존성 없이 검증한다.
 """
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -113,15 +115,11 @@ def test_load_to_stage_raises_on_subprocess_failure(
     # which("docker") 가 None 아닌 임의 경로를 돌려주도록 모킹.
     monkeypatch.setattr(shp_to_postgis.shutil, "which", lambda name: "/usr/local/bin/docker")
 
-    class FakeCompleted:
-        returncode = 2
-        stdout = ""
-        stderr = "ERROR 1: Cannot open source: nope.shp\n"
+    def fake_run_streaming(cmd, *, timeout, logger=None, progress_parser=None, label=""):
+        # rc=2, stderr 가 combined log 에 섞여 들어옴.
+        return 2, "ERROR 1: Cannot open source: nope.shp", None
 
-    def fake_run(cmd, **kwargs):
-        return FakeCompleted()
-
-    monkeypatch.setattr(shp_to_postgis.subprocess, "run", fake_run)
+    monkeypatch.setattr(shp_to_postgis, "run_streaming", fake_run_streaming)
 
     with pytest.raises(RuntimeError, match="ogr2ogr failed"):
         shp_to_postgis.load_to_stage(
@@ -161,16 +159,11 @@ def test_load_to_stage_success_returns_metadata(monkeypatch, tmp_path: Path) -> 
 
     invoked_cmds: list[list[str]] = []
 
-    class FakeCompleted:
-        returncode = 0
-        stdout = ""
-        stderr = ""
-
-    def fake_run(cmd, **kwargs):
+    def fake_run_streaming(cmd, *, timeout, logger=None, progress_parser=None, label=""):
         invoked_cmds.append(list(cmd))
-        return FakeCompleted()
+        return 0, "", None
 
-    monkeypatch.setattr(shp_to_postgis.subprocess, "run", fake_run)
+    monkeypatch.setattr(shp_to_postgis, "run_streaming", fake_run_streaming)
 
     result = shp_to_postgis.load_to_stage(
         src,

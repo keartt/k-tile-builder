@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { inspectTileset, uploadTileset } from '../api/tilesets';
 import { TILE_TYPES, TILE_TYPE_LABELS } from '../constants/tileTypes';
 import { UploadDropzone } from '../components/UploadDropzone';
+import { BuildLogStream } from '../components/BuildLogStream';
 import { NavBar } from '../components/ui/NavBar';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -69,6 +70,11 @@ export function Upload() {
     },
   });
 
+  // ---- created tileset (빌드 시작 후 BuildLogStream 표시용) ----
+  const [createdTileset, setCreatedTileset] = useState(null);
+  const [buildCompleted, setBuildCompleted] = useState(false);
+  const [buildOk, setBuildOk] = useState(false);
+
   // ---- upload mutation ----
   const uploadMutation = useMutation({
     mutationFn: () => {
@@ -89,7 +95,10 @@ export function Upload() {
       });
     },
     onSuccess: (data) => {
-      navigate(`/viewer/${data.id}`);
+      // 빌드 시작 → BuildLogStream 으로 전환 (뷰어 이동은 완료 후)
+      setCreatedTileset(data);
+      setBuildCompleted(false);
+      setBuildOk(false);
     },
   });
 
@@ -156,6 +165,63 @@ export function Upload() {
     setProgress(0);
     uploadMutation.mutate();
   };
+
+  // 빌드 완료 콜백
+  const handleBuildComplete = (ok) => {
+    setBuildCompleted(true);
+    setBuildOk(ok);
+  };
+
+  // BuildLogStream 화면
+  if (createdTileset) {
+    return (
+      <>
+        <NavBar
+          subTitle="빌드 진행 중"
+          subActions={
+            <Button variant="ghost" size="md" onClick={() => navigate('/')}>
+              목록으로
+            </Button>
+          }
+        />
+        <main className="page-main page-main--narrow">
+          <div className="upload-shell">
+            <BuildLogStream
+              tilesetId={createdTileset.id}
+              onComplete={handleBuildComplete}
+            />
+            {buildCompleted && (
+              <div className="upload-build-done">
+                <div className={`inline-msg ${buildOk ? 'inline-msg--info' : 'inline-msg--error'}`}>
+                  {buildOk
+                    ? '빌드가 완료되었습니다.'
+                    : '빌드에 실패했습니다. 원천 데이터 또는 좌표계 설정을 확인해 주세요.'}
+                </div>
+                <div className="upload-foot upload-foot--center" style={{ marginTop: 'var(--space-md)' }}>
+                  {buildOk && (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      onClick={() => navigate(`/viewer/${createdTileset.id}`)}
+                    >
+                      타일셋 보기
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="md"
+                    onClick={() => navigate('/')}
+                  >
+                    목록으로
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </main>
+      </>
+    );
+  }
 
   return (
     <>

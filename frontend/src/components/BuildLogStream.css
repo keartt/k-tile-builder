@@ -1,0 +1,141 @@
+/*
+ * BuildLogStream — 빌드 로그 라이브 스트림 패널 스타일.
+ * 모든 색/크기는 tokens.css 변수만 사용.
+ */
+
+.build-log-stream {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* ── 헤더 ── */
+.build-log-stream__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+
+.build-log-stream__title {
+  font-family: var(--font-display);
+  font-size: var(--type-tagline);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--type-tagline-tracking);
+  color: var(--color-ink);
+  margin-right: auto;
+}
+
+.build-log-stream__autoscroll {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--type-fine-print);
+  letter-spacing: var(--type-fine-print-tracking);
+  color: var(--color-ink-muted-48);
+  cursor: pointer;
+  user-select: none;
+}
+
+.build-log-stream__error {
+  border-radius: var(--radius-sm);
+}
+
+/* ── stage 목록 ── */
+.build-log-stream__stages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+/* ── 개별 stage collapsible ── */
+.stage-section {
+  background: var(--color-canvas);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.stage-section[open] {
+  border-color: var(--color-primary-focus);
+}
+
+.stage-section__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-canvas-parchment);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+/* 브라우저 기본 삼각 제거 */
+.stage-section__summary::-webkit-details-marker { display: none; }
+
+.stage-section__label {
+  font-size: var(--type-caption-strong);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--type-caption-strong-tracking);
+  color: var(--color-primary);
+  flex: 1;
+}
+
+.stage-section__pct-chip {
+  font-size: var(--type-fine-print);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--type-fine-print-tracking);
+  color: var(--color-primary);
+  background: var(--color-status-building-bg);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+/* 진행 중 점멸 dot */
+.stage-section__active-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  animation: build-dot-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes build-dot-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* 진행률 바 */
+.stage-section__progress {
+  height: 3px;
+  background: var(--color-hairline);
+  overflow: hidden;
+}
+
+.stage-section__progress-bar {
+  height: 100%;
+  background: var(--color-primary);
+  transition: width 0.25s ease;
+}
+
+/* 로그 라인 영역 */
+.stage-section__lines {
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  font-family: 'SF Mono', 'Fira Code', Menlo, Consolas, monospace;
+  font-size: var(--type-fine-print);
+  line-height: 1.6;
+  letter-spacing: 0;
+  color: var(--color-ink);
+  background: var(--color-canvas);
+  max-height: 240px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.stage-section__empty {
+  color: var(--color-ink-muted-48);
+  font-style: italic;
+}

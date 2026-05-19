@@ -23,14 +23,19 @@ driver 없이 빌드되는 경우(``ERROR 1: Unable to find driver 'PostgreSQL'`
 참고:
 - ``_workspace/infra_tool_invocations.md`` §1, §4
 - ``_workspace/infra_phase5_notes.md`` — host.docker.internal + --add-host 표준
+- ``_workspace/h027_build_log_stream_contract.md`` §3 (BuildLogger 라인 스트리밍)
 """
 
 from __future__ import annotations
 
 import shutil
-import subprocess
 from pathlib import Path
+from typing import Optional
 from urllib.parse import urlparse
+
+from worker.services.build_logger import BuildLogger
+from worker.services.process_streaming import run_streaming
+from worker.services.progress_parsers import parse_ogr2ogr
 
 
 # ---------------------------------------------------------------------------
@@ -61,8 +66,9 @@ def load_to_stage(
     stage_table: str,
     source_crs: str,
     target_srid: int = 4326,
+    logger: Optional[BuildLogger] = None,
 ) -> dict:
-    """원천 벡터 파일 → PostgreSQL stage 테이블 적재 (ogr2ogr Docker).
+    """원천 벡터 파일 → PostgreSQL stage 테이블 적재 (ogr2ogr Docker, 라인 스트리밍).
 
     Args:
         source_path: SHP/GeoJSON/GPKG 등 원천 파일 절대 경로. SHP 의 경우 사이드카
@@ -77,6 +83,7 @@ def load_to_stage(
         source_crs: 원천 CRS 라벨 (``"EPSG:5186"`` 등). ``.prj`` 가 부재하거나
             잘못된 SHP 에서도 명시적으로 부여해 변환 결과의 일관성을 보장.
         target_srid: 적재 후 geom_2d 의 SRID. pg2b3dm 가 4326 을 기대하므로 기본 4326.
+        logger: H027 BuildLogger. None 이면 라인 스트리밍 emit 없이 capture only.
 
     Returns:
         ``{"row_count": None, "source_crs": str, "stage_table": str}``.
@@ -120,25 +127,22 @@ def load_to_stage(
         "-overwrite",
     ]
 
-    try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=TIMEOUT_SECONDS,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(
-            f"ogr2ogr stage load timed out after {TIMEOUT_SECONDS}s for {src}"
-        ) from exc
-    except FileNotFoundError as exc:
-        raise RuntimeError(f"docker not available: {exc}") from exc
+    rc, combined, hint = run_streaming(
+        cmd,
+        timeout=TIMEOUT_SECONDS,
+        logger=logger,
+        progress_parser=parse_ogr2ogr,
+        label="ogr2ogr (stage load)",
+    )
 
-    if proc.returncode != 0:
-        stderr_tail = _tail_text(proc.stderr or "", 200)
+    if rc == -1 and hint is not None:
+        # docker missing / timeout — hint 가 사유.
+        raise RuntimeError(hint)
+
+    if rc != 0:
+        stderr_tail = _tail_text(combined, 200)
         raise RuntimeError(
-            f"ogr2ogr failed (rc={proc.returncode}): {stderr_tail}"
+            f"ogr2ogr failed (rc={rc}): {stderr_tail}"
         )
 
     return {

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { deleteTileset, getTileset } from '../api/tilesets';
 import { useBuildStatusPolling } from '../hooks/useBuildStatusPolling';
 import { CesiumViewer } from '../components/CesiumViewer';
+import { BuildLogStream } from '../components/BuildLogStream';
 import { NavBar } from '../components/ui/NavBar';
 import { Button } from '../components/ui/Button';
 import { StatusBadge } from '../components/ui/StatusBadge';
@@ -152,11 +153,30 @@ function ViewerLayout({ tileset }) {
   );
 }
 
+/**
+ * 빌드 중 뷰 — BuildLogStream + 폴링 안전망.
+ * SSE complete 이벤트(ok=true) 수신 시 query invalidate → done 상태로 자동 전환.
+ *
+ * @param {{ tileset: import('../api/tilesets').TilesetRead }} props
+ */
 function BuildingView({ tileset }) {
+  const queryClient = useQueryClient();
+
+  const handleComplete = (ok) => {
+    if (ok) {
+      // tileset 데이터 무효화 → 뷰어 자동 전환
+      queryClient.invalidateQueries({ queryKey: ['tileset', tileset.id] });
+      queryClient.invalidateQueries({ queryKey: ['tileset-status', tileset.id] });
+    }
+  };
+
   return (
     <main className="page-main">
       <div className="inline-msg inline-msg--info" style={{ marginBottom: 'var(--space-md)' }}>
-        빌드 중입니다. 상태를 자동으로 폴링합니다. 완료되면 Cesium 뷰어가 열립니다.
+        빌드 중입니다. SSE 로그를 수신하며, 완료 시 Cesium 뷰어로 자동 전환됩니다.
+      </div>
+      <div style={{ marginBottom: 'var(--space-md)' }}>
+        <BuildLogStream tilesetId={tileset.id} onComplete={handleComplete} />
       </div>
       <MetadataPanel tileset={tileset} />
     </main>

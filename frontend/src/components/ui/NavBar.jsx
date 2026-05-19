@@ -35,6 +35,14 @@ export function NavBar({ subTitle, subActions, subMeta }) {
             >
               업로드
             </NavLink>
+            <NavLink
+              to="/multi-viewer"
+              className={({ isActive }) =>
+                `global-nav__link${isActive ? ' is-active' : ''}`
+              }
+            >
+              멀티 뷰어
+            </NavLink>
           </div>
           <div className="global-nav__spacer" />
         </div>

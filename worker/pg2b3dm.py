@@ -25,13 +25,13 @@
 참고:
 - ``_workspace/infra_tool_invocations.md`` §4
 - ``_workspace/worker_pipeline_contract.md`` §6.7
+- ``_workspace/h027_build_log_stream_contract.md`` §4 (stage 식별자)
 - ``.claude/skills/tile-pipeline-builder/references/3dtiles-pg2b3dm.md``
 """
 
 from __future__ import annotations
 
 import re
-import subprocess
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -39,6 +39,9 @@ from uuid import UUID
 
 from worker.metadata import extract_3dtiles_metadata
 from worker.runner import BuildResult, _tail
+from worker.services.build_logger import BuildLogger
+from worker.services.process_streaming import run_streaming
+from worker.services.progress_parsers import parse_pg2b3dm
 
 
 # ---------------------------------------------------------------------------
@@ -52,6 +55,12 @@ TIMEOUT_SECONDS = 60 * 60
 
 # stage 테이블 prefix. UUID hex 가 뒤따라 충돌 방지.
 STAGE_TABLE_PREFIX = "pg2b3dm_stage_"
+
+# H027 contract §4 stage 식별자.
+STAGE_SHP_TO_POSTGIS = "pg2b3dm_shp_to_postgis"
+STAGE_EXTRUDE = "pg2b3dm_extrude"
+STAGE_TILER = "pg2b3dm_tiler"
+STAGE_CLEANUP = "pg2b3dm_cleanup"
 
 # 지원 확장자 — 2D 벡터 폴리곤 + 속성. mago 의 _HEIGHT_COLUMN_TYPES 와 동일 셋.
 _SUPPORTED_EXTS: dict[str, str] = {
@@ -73,6 +82,7 @@ def build_pg2b3dm(
     output_path: Path,
     source_crs: Optional[str] = None,
     params: Optional[dict] = None,
+    logger: Optional[BuildLogger] = None,
 ) -> BuildResult:
     """SHP/GeoJSON/GPKG → PostGIS → 3D Tiles (b3dm).
 
@@ -90,6 +100,7 @@ def build_pg2b3dm(
             - ``height_default`` (float, default 0.0): NULL/0 fallback 높이 (m).
             - ``altitude_column`` (str, optional): 절대 고도 컬럼명. 명시 시 폴리곤
               평행이동 후 extrude.
+        logger: H027 BuildLogger. None 이면 라인 스트리밍 emit 없이 capture only.
 
     Returns:
         BuildResult.
@@ -101,39 +112,51 @@ def build_pg2b3dm(
     # --- 입력 검증 ----------------------------------------------------------
 
     if not src.exists():
+        msg = f"source file not found: {src}"
+        if logger is not None:
+            logger.error(msg)
         return BuildResult(
             status="failed",
             log="",
-            error_message=f"source file not found: {src}",
+            error_message=msg,
         )
 
     ext = src.suffix.lower()
     if ext not in _SUPPORTED_EXTS:
+        msg = f"unsupported pg2b3dm input extension: {ext or '(none)'}"
+        if logger is not None:
+            logger.error(msg)
         return BuildResult(
             status="failed",
             log="",
-            error_message=f"unsupported pg2b3dm input extension: {ext or '(none)'}",
+            error_message=msg,
         )
 
     if not source_crs or not str(source_crs).strip():
+        msg = (
+            "source_crs required for pg2b3dm "
+            "(e.g. 'EPSG:5186'); ogr2ogr -s_srs cannot be omitted."
+        )
+        if logger is not None:
+            logger.error(msg)
         return BuildResult(
             status="failed",
             log="",
-            error_message=(
-                "source_crs required for pg2b3dm "
-                "(e.g. 'EPSG:5186'); ogr2ogr -s_srs cannot be omitted."
-            ),
+            error_message=msg,
         )
 
     height_column = params.get("height_column")
     if not height_column or not str(height_column).strip():
+        msg = (
+            "height_column required for pg2b3dm build_params "
+            "(no fallback — extrude SQL needs an explicit column name)."
+        )
+        if logger is not None:
+            logger.error(msg)
         return BuildResult(
             status="failed",
             log="",
-            error_message=(
-                "height_column required for pg2b3dm build_params "
-                "(no fallback — extrude SQL needs an explicit column name)."
-            ),
+            error_message=msg,
         )
 
     # --- DB 접속 정보 -------------------------------------------------------
@@ -141,10 +164,13 @@ def build_pg2b3dm(
     try:
         from backend.config import settings
     except Exception as exc:  # noqa: BLE001 — import 실패 = 환경 문제
+        msg = f"failed to load backend.config.settings: {exc}"
+        if logger is not None:
+            logger.error(msg)
         return BuildResult(
             status="failed",
             log="",
-            error_message=f"failed to load backend.config.settings: {exc}",
+            error_message=msg,
         )
 
     dsn = settings.database_url
@@ -157,6 +183,12 @@ def build_pg2b3dm(
     try:
         from worker.services.shp_to_postgis import load_to_stage
 
+        if logger is not None:
+            logger.start(STAGE_SHP_TO_POSTGIS)
+            logger.line(
+                f"ogr2ogr → stage_table={stage_table} "
+                f"source_crs={source_crs} target_srid=4326"
+            )
         try:
             load_to_stage(
                 src,
@@ -164,25 +196,34 @@ def build_pg2b3dm(
                 stage_table=stage_table,
                 source_crs=str(source_crs),
                 target_srid=4326,
+                logger=logger,
             )
             log_chunks.append(f"[stage_load] ok stage_table={stage_table}")
+            if logger is not None:
+                logger.line(f"stage_load ok stage_table={stage_table}")
         except RuntimeError as exc:
+            err = _friendly_load_error(str(exc))
+            if logger is not None:
+                logger.error(err)
             return BuildResult(
                 status="failed",
                 log=_tail(str(exc), 200),
-                error_message=_friendly_load_error(str(exc)),
+                error_message=err,
             )
 
         try:
             pg_conn = _open_psycopg2_connection(dsn)
         except Exception as exc:  # noqa: BLE001 — psycopg2 가 다양한 예외 raise
+            msg = (
+                f"PostgreSQL connection failed: {exc} "
+                "(check backend.config.settings.database_url and pg_hba.conf)"
+            )
+            if logger is not None:
+                logger.error(msg)
             return BuildResult(
                 status="failed",
                 log="\n".join(log_chunks),
-                error_message=(
-                    f"PostgreSQL connection failed: {exc} "
-                    "(check backend.config.settings.database_url and pg_hba.conf)"
-                ),
+                error_message=msg,
             )
 
         try:
@@ -191,6 +232,14 @@ def build_pg2b3dm(
                 extrude_into_buildings_3d,
             )
 
+            if logger is not None:
+                logger.start(STAGE_EXTRUDE)
+                logger.line(
+                    f"extrude_into_buildings_3d height_column={height_column!r} "
+                    f"scale={params.get('height_scale', 1.0)} "
+                    f"default={params.get('height_default', 0.0)} "
+                    f"altitude_column={params.get('altitude_column')!r}"
+                )
             try:
                 extrude_result = extrude_into_buildings_3d(
                     pg_conn,
@@ -208,33 +257,41 @@ def build_pg2b3dm(
                 pg_conn.commit()
                 inserted = extrude_result["inserted"]
                 skipped = extrude_result["skipped"]
-                log_chunks.append(
-                    f"[extrude] inserted={inserted} skipped={skipped}"
-                )
+                summary = f"inserted={inserted} skipped={skipped}"
+                log_chunks.append(f"[extrude] {summary}")
+                if logger is not None:
+                    logger.line(summary)
                 if skipped > 0:
-                    log_chunks.append(
+                    warn = (
                         f"[extrude_warn] {skipped} polygon(s) rejected by SFCGAL "
                         f"ST_Extrude (invalid topology after ST_MakeValid); "
                         f"continued with {inserted} valid row(s)."
                     )
+                    log_chunks.append(warn)
+                    if logger is not None:
+                        logger.line(warn)
             except LookupError as exc:
                 # 컬럼 미존재 — _resolve_stage_column 이 명시한 친화 메시지를 그대로
                 # 사용자에게 전달. 일반 SQL 매핑(_friendly_sql_error) 으로 가면
                 # "srid"/"column" 부분 문자열 충돌이 일어날 수 있어 별도 분기.
                 pg_conn.rollback()
+                err = f"{exc} — run /api/tilesets/inspect to see actual column names."
+                if logger is not None:
+                    logger.error(err)
                 return BuildResult(
                     status="failed",
                     log="\n".join(log_chunks + [f"[extrude] {exc}"]),
-                    error_message=(
-                        f"{exc} — run /api/tilesets/inspect to see actual column names."
-                    ),
+                    error_message=err,
                 )
             except Exception as exc:  # noqa: BLE001
                 pg_conn.rollback()
+                err = _friendly_sql_error(str(exc))
+                if logger is not None:
+                    logger.error(err)
                 return BuildResult(
                     status="failed",
                     log="\n".join(log_chunks + [f"[extrude] {exc}"]),
-                    error_message=_friendly_sql_error(str(exc)),
+                    error_message=err,
                 )
 
             if inserted == 0:
@@ -250,6 +307,8 @@ def build_pg2b3dm(
                         "extrude produced 0 rows — check height_column values and "
                         "that source polygons are valid (ST_Dump returned empty)."
                     )
+                if logger is not None:
+                    logger.error(err_msg)
                 return BuildResult(
                     status="failed",
                     log="\n".join(log_chunks),
@@ -258,26 +317,48 @@ def build_pg2b3dm(
 
             # --- 3. pg2b3dm Docker 호출 -------------------------------------
 
+            if logger is not None:
+                logger.start(STAGE_TILER)
             rc, docker_log = _run_pg2b3dm(
                 tileset_id=tileset_id,
                 output_dir=out,
                 dsn=dsn,
+                logger=logger,
             )
             log_chunks.append(docker_log)
 
             if rc != 0:
-                return _failed_with_friendly_message(
+                br = _failed_with_friendly_message(
                     combined_log="\n".join(log_chunks),
                     rc=rc,
                 )
+                if logger is not None and br.error_message:
+                    logger.error(br.error_message)
+                return br
 
         finally:
             # stage 테이블은 빌드 성공/실패 무관 정리. 별도 트랜잭션.
+            # logger 가 이미 complete 호출됐을 수 있으니 try/pass 로 감싸 안전.
             try:
+                if logger is not None:
+                    try:
+                        logger.start(STAGE_CLEANUP)
+                    except Exception:  # noqa: BLE001
+                        pass
                 drop_stage_table(pg_conn, stage_table=stage_table)
                 pg_conn.commit()
+                if logger is not None:
+                    try:
+                        logger.line(f"dropped {stage_table}")
+                    except Exception:  # noqa: BLE001
+                        pass
             except Exception as exc:  # noqa: BLE001 — drop 실패는 fatal 아님
                 log_chunks.append(f"[stage_drop_warn] {exc}")
+                if logger is not None:
+                    try:
+                        logger.line(f"[stage_drop_warn] {exc}")
+                    except Exception:  # noqa: BLE001
+                        pass
                 try:
                     pg_conn.rollback()
                 except Exception:  # noqa: BLE001
@@ -326,8 +407,9 @@ def _run_pg2b3dm(
     tileset_id: UUID | str,
     output_dir: Path,
     dsn: str,
+    logger: Optional[BuildLogger] = None,
 ) -> tuple[int, str]:
-    """``geodan/pg2b3dm:latest`` 일회성 컨테이너 호출.
+    """``geodan/pg2b3dm:latest`` 일회성 컨테이너 호출 (라인 스트리밍).
 
     ``buildings_3d`` 테이블에서 해당 ``tileset_id`` 의 row 만 추출하기 위해
     ``--query`` 옵션(short ``-q``)으로 WHERE 필터를 넘긴다.
@@ -392,24 +474,18 @@ def _run_pg2b3dm(
         "-a", "id,attributes",
     ]
 
-    try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=TIMEOUT_SECONDS,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        partial = (exc.stdout or "") + "\n" + (exc.stderr or "")
-        if isinstance(partial, bytes):
-            partial = partial.decode("utf-8", errors="replace")
-        return -1, f"[pg2b3dm] timed out after {TIMEOUT_SECONDS}s\n{partial}"
-    except FileNotFoundError as exc:
-        return -1, f"[pg2b3dm] docker not available: {exc}"
+    rc, combined, hint = run_streaming(
+        cmd,
+        timeout=TIMEOUT_SECONDS,
+        logger=logger,
+        progress_parser=parse_pg2b3dm,
+        label="pg2b3dm",
+    )
 
-    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
-    return proc.returncode, f"[pg2b3dm rc={proc.returncode}]\n{combined}"
+    if rc == -1 and hint is not None:
+        return -1, f"[pg2b3dm] {hint}\n{combined}"
+
+    return rc, f"[pg2b3dm rc={rc}]\n{combined}"
 
 
 # ---------------------------------------------------------------------------
@@ -516,4 +592,13 @@ def _failed_with_friendly_message(combined_log: str, rc: int) -> BuildResult:
     )
 
 
-__all__ = ["build_pg2b3dm", "PG2B3DM_IMAGE", "TIMEOUT_SECONDS", "STAGE_TABLE_PREFIX"]
+__all__ = [
+    "build_pg2b3dm",
+    "PG2B3DM_IMAGE",
+    "TIMEOUT_SECONDS",
+    "STAGE_TABLE_PREFIX",
+    "STAGE_SHP_TO_POSTGIS",
+    "STAGE_EXTRUDE",
+    "STAGE_TILER",
+    "STAGE_CLEANUP",
+]

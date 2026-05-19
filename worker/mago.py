@@ -7,6 +7,7 @@
 참고:
 - ``_workspace/infra_tool_invocations.md`` §3
 - ``.claude/skills/tile-pipeline-builder/references/3dtiles-mago.md``
+- ``_workspace/h027_build_log_stream_contract.md`` §4 (stage 식별자)
 
 좌표계: mago 는 ``-crs <EPSG_int>`` 로 입력 좌표계를 받고 내부에서 Cesium 표준
 (WGS84 ECEF)로 자동 변환한다. SHP 의 ``.prj`` 가 있으면 그 값이 우선 적용되므로
@@ -16,12 +17,14 @@
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 from typing import Optional
 
 from worker.metadata import extract_3dtiles_metadata
 from worker.runner import BuildResult, _tail
+from worker.services.build_logger import BuildLogger
+from worker.services.process_streaming import run_streaming
+from worker.services.progress_parsers import parse_mago
 from worker.services.shp_to_geojson import (
     EFFECTIVE_HEIGHT_COLUMN,
     transform_with_effective_height,
@@ -40,6 +43,14 @@ JAVA_TOOL_OPTIONS = "-Xmx4g"
 
 # PRD §10: mago/ctb 는 수십 분 가능 → 1시간 여유.
 TIMEOUT_SECONDS = 60 * 60  # 1시간
+
+# H027 contract §4 stage 식별자.
+# - mago_unpack: 향후 zip 자동 해제 단계가 추가될 때 사용 (현재는 backend 가 처리).
+# - mago_shp_to_geojson: SHP/GeoJSON/GPKG + height_column 명시 시 pre-process.
+# - mago_tiler: 실제 mago-3d-tiler Docker 호출.
+STAGE_UNPACK = "mago_unpack"
+STAGE_SHP_TO_GEOJSON = "mago_shp_to_geojson"
+STAGE_TILER = "mago_tiler"
 
 # 확장자 → mago ``-inputType`` 매핑. 키는 모두 lowercase 점 포함.
 # mago 1.15.7 실측(`_workspace/infra_phase4_notes.md` §2): `dae`/`ifc` 는 제거,
@@ -74,6 +85,7 @@ def build_mago(
     output_path: Path,
     source_crs: Optional[str] = None,
     params: Optional[dict] = None,
+    logger: Optional[BuildLogger] = None,
 ) -> BuildResult:
     """3D Tiles 생성 (mago-3d-tiler).
 
@@ -99,6 +111,7 @@ def build_mago(
             - ``altitude_column`` (str): 절대 고도 컬럼명. 변환 없이 그대로
               mago ``-altitudeColumn`` 으로 전달. 미지정 시 mago 기본
               ``"altitude"`` 사용 — 컬럼이 없으면 지표 0 가정.
+        logger: H027 BuildLogger. None 이면 라인 스트리밍 emit 없이 capture only.
 
     Returns:
         BuildResult.
@@ -109,20 +122,26 @@ def build_mago(
     params = params or {}
 
     if not src.exists():
+        msg = f"source file not found: {src}"
+        if logger is not None:
+            logger.error(msg)
         return BuildResult(
             status="failed",
             log="",
-            error_message=f"source file not found: {src}",
+            error_message=msg,
         )
 
     # 확장자 → inputType 자동 감지
     ext = src.suffix.lower()
     input_type = _INPUT_TYPE_MAP.get(ext)
     if input_type is None:
+        msg = f"unsupported mago input extension: {ext or '(none)'}"
+        if logger is not None:
+            logger.error(msg)
         return BuildResult(
             status="failed",
             log="",
-            error_message=f"unsupported mago input extension: {ext or '(none)'}",
+            error_message=msg,
         )
 
     # source_crs → EPSG 정수 추출. None/빈 문자열은 4326 fallback.
@@ -138,21 +157,36 @@ def build_mago(
         input_type in _HEIGHT_COLUMN_TYPES
         and params.get("height_column")
     ):
+        if logger is not None:
+            logger.start(STAGE_SHP_TO_GEOJSON)
+            logger.line(
+                f"preprocess height_column={params.get('height_column')!r} "
+                f"scale={params.get('height_scale', 1.0)} "
+                f"default={params.get('height_default', 0.0)}"
+            )
         try:
-            effective_src = _preprocess_height_geojson(src, out, params)
+            effective_src = _preprocess_height_geojson(src, out, params, logger=logger)
             effective_input_type = "geojson"
+            if logger is not None:
+                logger.line(f"wrote {effective_src}")
         except ValueError as exc:
             # height_column 미존재 등 — 사용자 책임. mago 진입 안 함.
+            msg = f"height_column preprocess failed: {exc}"
+            if logger is not None:
+                logger.error(msg)
             return BuildResult(
                 status="failed",
                 log="",
-                error_message=f"height_column preprocess failed: {exc}",
+                error_message=msg,
             )
         except Exception as exc:  # noqa: BLE001 — ogr/IO 실패 모두 friendly 매핑
+            msg = f"height_column preprocess failed: {exc}"
+            if logger is not None:
+                logger.error(msg)
             return BuildResult(
                 status="failed",
                 log="",
-                error_message=f"height_column preprocess failed: {exc}",
+                error_message=msg,
             )
 
     # SHP 사이드카가 함께 있어야 하므로 mago 에는 디렉토리(``-input /data/src``)를
@@ -192,36 +226,27 @@ def build_mago(
         if params.get("altitude_column"):
             cmd += ["-altitudeColumn", str(params["altitude_column"])]
 
-    try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=TIMEOUT_SECONDS,
-            check=False,  # rc 검사는 아래에서 직접 수행
-        )
-    except subprocess.TimeoutExpired as exc:
-        partial = (exc.stdout or "") + "\n" + (exc.stderr or "")
-        if isinstance(partial, bytes):
-            partial = partial.decode("utf-8", errors="replace")
-        return BuildResult(
-            status="failed",
-            log=_tail(partial, 200),
-            error_message=f"mago timed out after {TIMEOUT_SECONDS}s",
-        )
-    except FileNotFoundError as exc:
-        # docker CLI 자체가 없는 경우 (개발 환경 사고)
-        return BuildResult(
-            status="failed",
-            log="",
-            error_message=f"docker not available: {exc}",
-        )
+    if logger is not None:
+        logger.start(STAGE_TILER)
 
-    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    rc, combined, hint = run_streaming(
+        cmd,
+        timeout=TIMEOUT_SECONDS,
+        logger=logger,
+        progress_parser=parse_mago,
+        label="mago-3d-tiler",
+    )
     log_tail = _tail(combined, 200)
 
-    if proc.returncode != 0:
-        return _failed_with_friendly_message(combined, proc.returncode)
+    if rc == -1 and hint is not None:
+        return BuildResult(
+            status="failed",
+            log=log_tail,
+            error_message=hint,
+        )
+
+    if rc != 0:
+        return _failed_with_friendly_message(combined, rc)
 
     # 성공 — 메타데이터 추출. 실패해도 raise 하지 않고 None 으로 채워짐.
     meta = extract_3dtiles_metadata(out)
@@ -314,6 +339,7 @@ def _preprocess_height_geojson(
     src: Path,
     out: Path,
     params: dict,
+    logger: Optional[BuildLogger] = None,
 ) -> Path:
     """SHP/GeoJSON/GPKG → ``__effective_height`` 컬럼 주입한 GeoJSON.
 
@@ -350,7 +376,16 @@ def _preprocess_height_geojson(
         altitude_column=(
             str(params["altitude_column"]) if params.get("altitude_column") else None
         ),
+        logger=logger,
     )
 
 
-__all__ = ["build_mago", "MAGO_IMAGE", "TIMEOUT_SECONDS", "JAVA_TOOL_OPTIONS"]
+__all__ = [
+    "build_mago",
+    "MAGO_IMAGE",
+    "TIMEOUT_SECONDS",
+    "JAVA_TOOL_OPTIONS",
+    "STAGE_UNPACK",
+    "STAGE_SHP_TO_GEOJSON",
+    "STAGE_TILER",
+]

@@ -17,9 +17,12 @@ mago 는 SHP/GeoJSON/GPKG 의 ``-heightColumn <name>`` 으로 폴리곤별 높�
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from osgeo import ogr
+
+if TYPE_CHECKING:
+    from worker.services.build_logger import BuildLogger
 
 
 # ---------------------------------------------------------------------------
@@ -45,6 +48,7 @@ def transform_with_effective_height(
     height_scale: float = 1.0,
     height_default: float = 0.0,
     altitude_column: Optional[str] = None,
+    logger: "Optional[BuildLogger]" = None,
 ) -> Path:
     """source 벡터를 GeoJSON 으로 변환하면서 ``__effective_height`` 컬럼 주입.
 
@@ -63,6 +67,7 @@ def transform_with_effective_height(
         altitude_column: 본 변환에서는 검증/주입을 수행하지 않는다 (mago 의 절대
             고도 컬럼은 변환 없이 그대로 전달). 시그니처에만 보존해 호출자가
             한 번에 정보를 모아 둘 수 있게 한다.
+        logger: H027 BuildLogger. 진행 라인을 emit. None 이면 무시.
 
     Returns:
         실제 GeoJSON 이 작성된 경로 (``out_path`` 와 동일).
@@ -152,8 +157,23 @@ def transform_with_effective_height(
 
         out_defn = out_layer.GetLayerDefn()
 
+        # 피처 총수 — 진행률 emit 용. 일부 driver(특히 GeoJSON stream)에서 -1
+        # 을 돌려줄 수 있으므로 0 미만이면 진행률 비활성.
+        try:
+            feature_count = src_layer.GetFeatureCount()
+        except Exception:  # noqa: BLE001
+            feature_count = -1
+
+        if logger is not None:
+            logger.line(
+                f"OGR transform start: features={feature_count} "
+                f"fields={src_field_count} height_column={height_column!r}"
+            )
+
         # 피처 순회 — 모든 원본 필드 복사 + __effective_height 계산
         src_layer.ResetReading()
+        processed = 0
+        last_pct: Optional[float] = None
         for feat in src_layer:
             if feat is None:
                 continue
@@ -200,6 +220,18 @@ def transform_with_effective_height(
             if out_layer.CreateFeature(new_feat) != 0:
                 raise RuntimeError("OGR CreateFeature failed during GeoJSON write")
             new_feat = None
+
+            processed += 1
+            # 진행률 emit — 10% 단위로만 emit 해 spam 회피.
+            if logger is not None and feature_count > 0:
+                pct = processed / feature_count
+                bucket = round(pct * 10) / 10  # 0.1 단위 quantize
+                if last_pct is None or bucket > last_pct:
+                    logger.progress(pct, f"feature {processed}/{feature_count}")
+                    last_pct = bucket
+
+        if logger is not None:
+            logger.line(f"OGR transform done: wrote {processed} feature(s) → {out}")
 
         return out
     finally:

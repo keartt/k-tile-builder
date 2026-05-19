@@ -5,7 +5,8 @@ quantized-mesh 타일 + ``layer.json`` 을 생성, Cesium ``CesiumTerrainProvide
 가 즉시 로드 가능한 디렉토리를 만든다.
 
 참고: ``_workspace/infra_tool_invocations.md`` §2,
-``.claude/skills/tile-pipeline-builder/references/terrain.md``.
+``.claude/skills/tile-pipeline-builder/references/terrain.md``,
+``_workspace/h027_build_log_stream_contract.md`` §4 (stage 식별자).
 
 좌표계: ``ctb-tile`` 은 재투영 불가 — 입력 DEM 의 임베드 SRS 를 그대로 쓴다.
 EPSG:4326 입력이 가장 안정적이며, ``source_crs`` 인자는 contract 유지용 참고값.
@@ -14,12 +15,14 @@ EPSG:4326 입력이 가장 안정적이며, ``source_crs`` 인자는 contract �
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 from typing import Optional
 
 from worker.metadata import bbox_from_geotiff, extract_terrain_metadata
 from worker.runner import BuildResult, _tail
+from worker.services.build_logger import BuildLogger
+from worker.services.process_streaming import run_streaming
+from worker.services.progress_parsers import parse_ctb_tile
 
 
 # ---------------------------------------------------------------------------
@@ -31,6 +34,11 @@ CTB_IMAGE = "tumgis/ctb-quantized-mesh"
 # terrain.md §정책: DEM 크기에 따라 수십 분~1시간 이상 소요 가능 → 2시간 여유.
 TIMEOUT_SECONDS = 2 * 60 * 60  # 2시간
 
+# H027 contract §4 stage 식별자.
+STAGE_PASS1 = "terrain_pass1"
+STAGE_PASS2 = "terrain_pass2"
+STAGE_LAYER_PATCH = "terrain_layer_patch"
+
 
 # ---------------------------------------------------------------------------
 # 빌드 함수
@@ -41,6 +49,7 @@ def build_terrain(
     source_file_path: Path,
     output_path: Path,
     source_crs: Optional[str] = None,
+    logger: Optional[BuildLogger] = None,
 ) -> BuildResult:
     """Terrain 타일 + ``layer.json`` 생성 (2-pass).
 
@@ -55,6 +64,7 @@ def build_terrain(
             로 이미 비워진 상태가 전제.
         source_crs: 입력 CRS 라벨 (참고용). ``ctb-tile`` 은 재투영을 지원하지
             않으므로 실제 빌드에는 입력 파일의 임베드 SRS 만 사용된다.
+        logger: H027 BuildLogger. None 이면 라인 스트리밍 emit 없이 capture only.
 
     Returns:
         BuildResult.
@@ -66,42 +76,67 @@ def build_terrain(
     out = Path(output_path).resolve()
 
     if not src.exists():
+        msg = f"source file not found: {src}"
+        if logger is not None:
+            logger.error(msg)
         return BuildResult(
             status="failed",
             log="",
-            error_message=f"source file not found: {src}",
+            error_message=msg,
         )
 
     src_dir = src.parent
     src_filename = src.name
 
     # Pass 1: 타일 메쉬 생성
+    if logger is not None:
+        logger.start(STAGE_PASS1)
     pass1_cmd = _ctb_cmd(
         src_dir,
         out,
         ["ctb-tile", "-f", "Mesh", "-C", "-N", "-o", "/data/out",
          f"/data/src/{src_filename}"],
     )
-    rc1, log1, early = _run(pass1_cmd, "ctb-tile (pass 1: mesh)")
-    if early is not None:
-        return early
+    rc1, log1, hint1 = run_streaming(
+        pass1_cmd,
+        timeout=TIMEOUT_SECONDS,
+        logger=logger,
+        progress_parser=parse_ctb_tile,
+        label="ctb-tile (pass 1: mesh)",
+    )
+    if rc1 == -1 and hint1 is not None:
+        return BuildResult(
+            status="failed",
+            log=_tail(log1, 200),
+            error_message=hint1,
+        )
     if rc1 != 0:
         return _failed_with_friendly_message(log1, rc1, "ctb-tile (pass 1)")
 
     # Pass 2: layer.json 생성. Cesium 이 이 파일을 진입점으로 사용.
+    if logger is not None:
+        logger.start(STAGE_PASS2)
     pass2_cmd = _ctb_cmd(
         src_dir,
         out,
         ["ctb-tile", "-l", "-o", "/data/out",
          f"/data/src/{src_filename}"],
     )
-    rc2, log2, early = _run(pass2_cmd, "ctb-tile (pass 2: layer.json)")
+    rc2, log2, hint2 = run_streaming(
+        pass2_cmd,
+        timeout=TIMEOUT_SECONDS,
+        logger=logger,
+        progress_parser=parse_ctb_tile,
+        label="ctb-tile (pass 2: layer.json)",
+    )
     combined = (log1 or "") + "\n" + (log2 or "")
     log_tail = _tail(combined, 200)
-    if early is not None:
-        # pass 2 에서 timeout/docker-missing — pass 1 로그는 유지
-        early.log = log_tail
-        return early
+    if rc2 == -1 and hint2 is not None:
+        return BuildResult(
+            status="failed",
+            log=log_tail,
+            error_message=hint2,
+        )
     if rc2 != 0:
         return _failed_with_friendly_message(combined, rc2, "ctb-tile (pass 2)")
 
@@ -113,7 +148,11 @@ def build_terrain(
     #   {"tilejson":"2.1.0", "format":"heightmap-1.0", "schema":"tms",
     #    "tiles":["{z}/{x}/{y}.terrain?v={version}"], "extensions" 누락}
     # → format/extensions/scheme 을 quantized-mesh + octvertexnormals 로 정정.
+    if logger is not None:
+        logger.start(STAGE_LAYER_PATCH)
     _patch_layer_json(out, has_vertex_normals=True)
+    if logger is not None:
+        logger.line("layer.json patched (format=quantized-mesh-1.0, octvertexnormals)")
 
     # 성공 — 메타데이터 추출 (실패해도 raise 하지 않음)
     meta = extract_terrain_metadata(out)
@@ -147,40 +186,6 @@ def _ctb_cmd(src_dir: Path, out_dir: Path, ctb_args: list[str]) -> list[str]:
         CTB_IMAGE,
         *ctb_args,
     ]
-
-
-def _run(cmd: list[str], label: str) -> tuple[int, str, Optional[BuildResult]]:
-    """subprocess.run wrapper. (rc, combined_log, early_failure_result).
-
-    early_failure_result 가 not None 이면 호출자는 그대로 반환해야 한다
-    (Timeout, FileNotFoundError 등 — 더 진행하지 말 것).
-    """
-    try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=TIMEOUT_SECONDS,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        partial = (exc.stdout or "") + "\n" + (exc.stderr or "")
-        if isinstance(partial, bytes):
-            partial = partial.decode("utf-8", errors="replace")
-        return -1, partial, BuildResult(
-            status="failed",
-            log=_tail(partial, 200),
-            error_message=f"{label} timed out after {TIMEOUT_SECONDS}s",
-        )
-    except FileNotFoundError as exc:
-        return -1, "", BuildResult(
-            status="failed",
-            log="",
-            error_message=f"docker not available: {exc}",
-        )
-
-    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
-    return proc.returncode, combined, None
 
 
 def _failed_with_friendly_message(combined_log: str, rc: int, label: str) -> BuildResult:
@@ -266,4 +271,11 @@ def _patch_layer_json(output_dir: Path, has_vertex_normals: bool) -> None:
         return
 
 
-__all__ = ["build_terrain", "CTB_IMAGE", "TIMEOUT_SECONDS"]
+__all__ = [
+    "build_terrain",
+    "CTB_IMAGE",
+    "TIMEOUT_SECONDS",
+    "STAGE_PASS1",
+    "STAGE_PASS2",
+    "STAGE_LAYER_PATCH",
+]
