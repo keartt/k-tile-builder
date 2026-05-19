@@ -30,16 +30,13 @@ export function CesiumViewer({ tileset }) {
     if (!containerRef.current || !tileset) return;
     ensureIonToken();
 
+    const visibleInfo =  tileset.tile_type === '3dtiles_mago' || tileset.tile_type === '3dtiles_pg2b3dm';
+
     const viewer = new Cesium.Viewer(containerRef.current, {
       timeline: false,
       animation: false,
-      // InfoBox 는 피처 description 용 sandbox iframe(allow-scripts 없음)을 만드는데
-      // Cesium 이 내부 스타일 주입을 시도하다가 "Blocked script execution in
-      // 'about:blank' ..." 콘솔 경고를 일관되게 띄운다. WMTS/Terrain 뷰어는 피처
-      // 선택 동작이 필요 없으므로 InfoBox + SelectionIndicator 위젯 자체를 비활성화.
-      // (Phase 4 에서 3D Tiles 피처 클릭 기능을 추가할 때 다시 켤지 결정한다.)
-      infoBox: false,
-      selectionIndicator: false,
+      infoBox: visibleInfo,
+      selectionIndicator: visibleInfo,
     });
     viewerRef.current = viewer;
 
