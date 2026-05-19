@@ -192,7 +192,7 @@ def build_pg2b3dm(
             )
 
             try:
-                inserted = extrude_into_buildings_3d(
+                extrude_result = extrude_into_buildings_3d(
                     pg_conn,
                     stage_table=stage_table,
                     tileset_id=tileset_id,
@@ -206,7 +206,17 @@ def build_pg2b3dm(
                     ),
                 )
                 pg_conn.commit()
-                log_chunks.append(f"[extrude] inserted={inserted}")
+                inserted = extrude_result["inserted"]
+                skipped = extrude_result["skipped"]
+                log_chunks.append(
+                    f"[extrude] inserted={inserted} skipped={skipped}"
+                )
+                if skipped > 0:
+                    log_chunks.append(
+                        f"[extrude_warn] {skipped} polygon(s) rejected by SFCGAL "
+                        f"ST_Extrude (invalid topology after ST_MakeValid); "
+                        f"continued with {inserted} valid row(s)."
+                    )
             except LookupError as exc:
                 # 컬럼 미존재 — _resolve_stage_column 이 명시한 친화 메시지를 그대로
                 # 사용자에게 전달. 일반 SQL 매핑(_friendly_sql_error) 으로 가면
@@ -228,13 +238,22 @@ def build_pg2b3dm(
                 )
 
             if inserted == 0:
+                if skipped > 0:
+                    err_msg = (
+                        f"All {skipped} source polygon(s) were rejected by "
+                        "SFCGAL ST_Extrude (self-intersecting rings after "
+                        "reprojection). Clean the source geometry (QGIS "
+                        "'Fix geometries' or ogr2ogr -makevalid) and retry."
+                    )
+                else:
+                    err_msg = (
+                        "extrude produced 0 rows — check height_column values and "
+                        "that source polygons are valid (ST_Dump returned empty)."
+                    )
                 return BuildResult(
                     status="failed",
                     log="\n".join(log_chunks),
-                    error_message=(
-                        "extrude produced 0 rows — check height_column values and "
-                        "that source polygons are valid (ST_Dump returned empty)."
-                    ),
+                    error_message=err_msg,
                 )
 
             # --- 3. pg2b3dm Docker 호출 -------------------------------------
@@ -350,6 +369,12 @@ def _run_pg2b3dm(
     # 절(이미 SELECT 가 있음을 가정)을 받는다 — 실측 §2 옵션 표.
     query_filter = f"tileset_id = '{ts_str}'"
 
+    # `-a id,attributes` — feature metadata 가 비면 GLB 에 EXT_structural_metadata /
+    # EXT_mesh_features 확장이 기록되지 않아 Cesium 의 scene.pick 이 개별
+    # Cesium3DTileFeature 를 반환하지 못하고 결과적으로 InfoBox / SelectionIndicator
+    # 가 활성화되지 않는다 (`_FEATURE_ID_0` 정점 속성만으로는 부족). 최소 한 컬럼이라도
+    # 넘기면 pg2b3dm 이 property table 을 생성한다. `attributes` (JSONB) 는 pg2b3dm
+    # 2.27 에서 STRING 으로 직렬화되어 원천 SHP/GPKG 속성이 InfoBox 에 JSON 문자열로 노출.
     cmd = [
         "docker", "run", "--rm",
         # pg2b3dm 이미지는 단일 amd64 manifest 라 Apple Silicon 에서 강제 지정 필수.
@@ -364,6 +389,7 @@ def _run_pg2b3dm(
         "-t", "buildings_3d",
         "-o", "/data/out",
         "-q", query_filter,
+        "-a", "id,attributes",
     ]
 
     try:
@@ -441,6 +467,15 @@ def _friendly_sql_error(error_text: str) -> str:
         return (
             "PostGIS SRID mismatch — verify source_crs and target SRID 4326 "
             "in extrude SQL."
+        )
+    # SFCGAL ST_Extrude 가 valid 폴리곤만 받기 때문에 ring self-intersect /
+    # invalid polygon 메시지는 원천 데이터 토폴로지 문제. ST_MakeValid 가
+    # 잡지 못한 케이스 — 사용자에게 원천 도형을 점검하도록 안내.
+    if "self intersect" in low or "polygon is invalid" in low or "ring " in low and "invalid" in low:
+        return (
+            "Source polygon has invalid topology (self-intersecting ring) "
+            "that ST_MakeValid could not repair. Clean the source geometry "
+            "(e.g. QGIS 'Fix geometries' or ogr2ogr -makevalid) and retry."
         )
     return f"extrude SQL failed: {error_text[:300]}"
 
