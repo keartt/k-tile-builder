@@ -34,6 +34,12 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from worker.services.build_logger import BuildLogger
+from worker.services.docker_env import (
+    add_host_args,
+    db_host_for_containers,
+    docker_network_args,
+    to_host_path,
+)
 from worker.services.process_streaming import run_streaming
 from worker.services.progress_parsers import parse_ogr2ogr
 
@@ -110,8 +116,9 @@ def load_to_stage(
     cmd = [
         "docker", "run", "--rm",
         "--platform", "linux/amd64",
-        "--add-host", f"{DOCKER_HOST_INTERNAL}:host-gateway",
-        "-v", f"{src_dir}:/data/src:ro",
+        *docker_network_args(),
+        *add_host_args(),
+        "-v", f"{to_host_path(src_dir)}:/data/src:ro",
         OGR_IMAGE,
         "ogr2ogr",
         "-f", "PostgreSQL",
@@ -182,9 +189,11 @@ def _dsn_to_pg_connection_string(dsn: str) -> str:
     if not db:
         raise RuntimeError(f"dsn missing database name: {dsn!r}")
 
-    # 컨테이너 안에서 호스트 DB 를 가리키도록 host 치환.
+    # 컨테이너 안에서 DB 를 가리키도록 host 치환.
+    # - 호스트 직접 실행: DOCKER_HOST_INTERNAL (host.docker.internal)
+    # - backend 도 컨테이너인 경우: DB_HOST_FOR_CONTAINERS (compose service "db")
     if host in {"localhost", "127.0.0.1", "::1"}:
-        host = DOCKER_HOST_INTERNAL
+        host = db_host_for_containers(DOCKER_HOST_INTERNAL)
 
     parts = [
         f"host={host}",

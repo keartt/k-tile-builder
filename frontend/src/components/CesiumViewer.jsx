@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000';
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
 const ION_TOKEN = import.meta.env.VITE_CESIUM_ION_TOKEN;
 
 // Ion 토큰은 마운트 시 1회만 설정.

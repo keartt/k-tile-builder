@@ -10,4 +10,6 @@
 
 **변경 이력:** [`HISTORY.md`](./HISTORY.md) 참조. 신규 행은 거기에 추가하고 ID(`H{NNN}`) + git commit SHA를 함께 기록한다. CLAUDE.md 본문에는 더 이상 이력을 누적하지 않는다.
 
+**배포:** Docker Compose. 시동은 `docker compose up -d --build`. `.env` 가 단일 진실 소스 — bundled DB(기본) / 외부 DB 분기, 호스트 storage·logs bind mount, 노출 포트는 모두 거기에서 조정. 외부 노출 자원은 frontend Nginx(`WEB_PORT`) + bundled DB(`DB_PORT`) + storage/logs bind mount 뿐 — backend(uvicorn) 는 내부 전용.
+
 **기타:** [`Human.md`](./Human.md) 는 무시

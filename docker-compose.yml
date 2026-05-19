@@ -1,0 +1,116 @@
+# k_tile_builder — 운영 배포용 docker compose.
+#
+# 시동:
+#   1) `.env` 의 값을 점검 (특히 DB_PASSWORD, VITE_CESIUM_ION_TOKEN, STORAGE_HOST_PATH).
+#   2) bundled DB 사용: `docker compose --profile bundled-db up -d --build`
+#      (또는 .env 의 COMPOSE_PROFILES=bundled-db 를 그대로 두고 `docker compose up -d --build`)
+#   3) 외부 DB 사용: .env 의 COMPOSE_PROFILES 를 비우고 DATABASE_URL 을 외부로 지정.
+#
+# 외부에서 접근 가능한 자원:
+#   - frontend Nginx        : ${WEB_PORT:-8080}      (브라우저 UI + /api 프록시)
+#   - bundled DB            : ${DB_PORT:-5432}       (profile=bundled-db 활성 시)
+#   - storage 디렉토리       : ${STORAGE_HOST_PATH}   (bind mount, 호스트에서 직접 열람)
+#   - logs 디렉토리          : ${LOG_HOST_PATH}       (bind mount, 호스트에서 직접 열람)
+#
+# backend(uvicorn) 는 절대 외부로 노출하지 않는다. frontend Nginx 만이 진입점.
+
+name: k_tile_builder
+
+services:
+  # ---------------------------------------------------------------------------
+  # bundled PostgreSQL + PostGIS (사용자가 외부 DB 를 지정하지 않은 경우용)
+  # ---------------------------------------------------------------------------
+  db:
+    image: postgis/postgis:16-3.4
+    profiles: ["bundled-db"]
+    environment:
+      POSTGRES_USER: ${DB_USER:-k_tile_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-changeme}
+      POSTGRES_DB: ${DB_NAME:-k_tile}
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-k_tile_user} -d ${DB_NAME:-k_tile}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # backend (FastAPI + worker subprocess 호출)
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: k_tile_builder/backend:latest
+    environment:
+      # DATABASE_URL — bundled DB 모드면 `db` 서비스로, 외부 DB 모드면 .env 의 값.
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${DB_USER:-k_tile_user}:${DB_PASSWORD:-changeme}@db:5432/${DB_NAME:-k_tile}}
+
+      # uvicorn bind
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+
+      # CORS — Nginx 가 동일 origin 으로 프록시하므로 사실상 불필요하지만,
+      # 외부 도구의 직접 호출도 허용하려면 .env 에서 명시.
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+
+      DEFAULT_OUTPUT_CRS: ${DEFAULT_OUTPUT_CRS:-EPSG:4326}
+
+      # 컨테이너 내부 storage 루트 (Dockerfile 의 ENV 와 동일).
+      STORAGE_ROOT: /app/storage
+      # STORAGE_HOST_ROOT 는 entrypoint 가 /proc/self/mountinfo 에서 자동
+      # 발견한다 (bind mount source 의 실제 호스트 절대경로). 명시 오버라이드를
+      # 원하면 .env 에 STORAGE_HOST_ROOT 를 절대경로로 직접 세팅.
+      STORAGE_HOST_ROOT: ${STORAGE_HOST_ROOT:-}
+
+      # sibling container 가 join 할 docker network 이름 (compose 가 만든다).
+      DOCKER_NETWORK: k_tile_builder_default
+      # sibling container 에서 DB 를 가리킬 host. bundled 모드 → `db`,
+      # 외부 DB 모드 → host.docker.internal.
+      DB_HOST_FOR_CONTAINERS: ${DB_HOST_FOR_CONTAINERS:-db}
+    volumes:
+      # sibling docker.run 을 위해 호스트 daemon 의 소켓을 마운트.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # storage / logs 는 호스트 bind mount → 외부에서 직접 열람/백업.
+      - ${STORAGE_HOST_PATH}:/app/storage
+      - ${LOG_HOST_PATH}:/app/logs
+    # 외부로는 절대 노출하지 않는다. frontend Nginx 만 8000 으로 접근.
+    expose:
+      - "8000"
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # frontend Nginx — 정적 SPA + /api, /tiles, /health 리버스 프록시
+  # ---------------------------------------------------------------------------
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        # Vite build 시점에 inline 되는 값. 빈 문자열이면 axios baseURL=''
+        # → 같은 origin 으로 요청 (Nginx 프록시 활용).
+        VITE_API_BASE_URL: ""
+        VITE_CESIUM_ION_TOKEN: ${VITE_CESIUM_ION_TOKEN:-}
+    image: k_tile_builder/frontend:latest
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://localhost/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  dbdata:
+    name: k_tile_builder_dbdata

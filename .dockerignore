@@ -1,0 +1,40 @@
+# Docker 빌드 컨텍스트 슬림화. backend + worker + frontend src 만 들어가면 충분.
+
+# VCS / IDE
+.git
+.gitignore
+.github
+.vscode
+.idea
+.DS_Store
+
+# Workspace 산출물 (에이전트 중간물)
+_workspace
+_workspace_prev_*
+
+# Python 캐시
+__pycache__
+*.py[cod]
+*.so
+.pytest_cache
+.mypy_cache
+.ruff_cache
+*.egg-info
+.conda
+
+# Frontend (Dockerfile 안에서 다시 ci 한다)
+frontend/node_modules
+frontend/dist
+frontend/.vite
+
+# 호스트의 storage / logs 는 bind mount 로만 들어와야 한다.
+storage
+logs
+*.log
+
+# 비밀값 / 로컬 셸 산출물
+*.env
+!.env.production
+*.sqlite
+
+# Conda env file 은 backend Dockerfile 이 명시적으로 COPY 함 → 제외 안 함.

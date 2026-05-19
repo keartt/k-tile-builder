@@ -21,6 +21,7 @@ from typing import Optional
 from worker.metadata import bbox_from_geotiff, extract_terrain_metadata
 from worker.runner import BuildResult, _tail
 from worker.services.build_logger import BuildLogger
+from worker.services.docker_env import docker_network_args, to_host_path
 from worker.services.process_streaming import run_streaming
 from worker.services.progress_parsers import parse_ctb_tile
 
@@ -177,12 +178,17 @@ def build_terrain(
 
 
 def _ctb_cmd(src_dir: Path, out_dir: Path, ctb_args: list[str]) -> list[str]:
-    """공통 docker run prefix + ctb-tile 인자 = 완전한 subprocess 명령."""
+    """공통 docker run prefix + ctb-tile 인자 = 완전한 subprocess 명령.
+
+    backend 가 컨테이너에서 실행되는 경우 ``STORAGE_HOST_ROOT`` 가 설정되어
+    bind mount path 는 호스트 절대 경로로 자동 변환된다 (docker_env.to_host_path).
+    """
     return [
         "docker", "run", "--rm",
         "--platform", "linux/amd64",
-        "-v", f"{src_dir}:/data/src:ro",
-        "-v", f"{out_dir}:/data/out",
+        *docker_network_args(),
+        "-v", f"{to_host_path(src_dir)}:/data/src:ro",
+        "-v", f"{to_host_path(out_dir)}:/data/out",
         CTB_IMAGE,
         *ctb_args,
     ]

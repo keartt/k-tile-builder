@@ -40,6 +40,12 @@ from uuid import UUID
 from worker.metadata import extract_3dtiles_metadata
 from worker.runner import BuildResult, _tail
 from worker.services.build_logger import BuildLogger
+from worker.services.docker_env import (
+    add_host_args,
+    db_host_for_containers,
+    docker_network_args,
+    to_host_path,
+)
 from worker.services.process_streaming import run_streaming
 from worker.services.progress_parsers import parse_pg2b3dm
 
@@ -434,9 +440,11 @@ def _run_pg2b3dm(
     host = parsed.hostname or "localhost"
     port = parsed.port or 5432
 
-    # docker 컨테이너에서는 호스트 DB 접근에 host.docker.internal 사용.
-    # dsn 의 host 값(보통 "localhost")는 무시한다. _workspace/infra_phase5_notes.md §3.
-    container_host = "host.docker.internal"
+    # sibling container 가 DB 에 접근할 때 사용할 host. 호스트 직접 실행 모드
+    # 에서는 host.docker.internal (기존 호환), backend 가 compose 안에서 돌면
+    # DB_HOST_FOR_CONTAINERS=db 로 주입되어 compose service hostname 으로
+    # resolve 된다. dsn 의 host 값은 컨테이너 관점이 아니므로 무시.
+    container_host = db_host_for_containers()
     _ = host  # 의도적 unused — 향후 원격 DB 지원 시 분기 후보
 
     # `--connection` Npgsql 형식. `CommandTimeOut=0` 으로 큰 테이블도 안전.
@@ -462,9 +470,10 @@ def _run_pg2b3dm(
         # pg2b3dm 이미지는 단일 amd64 manifest 라 Apple Silicon 에서 강제 지정 필수.
         # `_workspace/infra_phase5_notes.md` §1, §2.
         "--platform", "linux/amd64",
-        "--add-host=host.docker.internal:host-gateway",
+        *docker_network_args(),
+        *add_host_args(),
         "-e", f"PGPASSWORD={password}",
-        "-v", f"{output_dir}:/data/out",
+        "-v", f"{to_host_path(output_dir)}:/data/out",
         PG2B3DM_IMAGE,
         "--connection", conn_str,
         "-c", "geom",

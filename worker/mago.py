@@ -23,6 +23,7 @@ from typing import Optional
 from worker.metadata import extract_3dtiles_metadata
 from worker.runner import BuildResult, _tail
 from worker.services.build_logger import BuildLogger
+from worker.services.docker_env import docker_network_args, to_host_path
 from worker.services.process_streaming import run_streaming
 from worker.services.progress_parsers import parse_mago
 from worker.services.shp_to_geojson import (
@@ -203,9 +204,10 @@ def build_mago(
     #   로 떨어져 backend MIME(.b3dm 기준) 및 검증 코드와 불일치.
     cmd = [
         "docker", "run", "--rm",
+        *docker_network_args(),
         "-e", f"JAVA_TOOL_OPTIONS={JAVA_TOOL_OPTIONS}",
-        "-v", f"{src_dir}:/data/src",
-        "-v", f"{out}:/data/out",
+        "-v", f"{to_host_path(src_dir)}:/data/src",
+        "-v", f"{to_host_path(out)}:/data/out",
         MAGO_IMAGE,
         "-input", "/data/src",
         "-inputType", effective_input_type,

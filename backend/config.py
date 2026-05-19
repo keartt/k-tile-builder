@@ -56,11 +56,13 @@ class Settings:
         default_factory=lambda: _resolve_storage_root() / "inspect_tmp"
     )
 
-    # CORS 허용 오리진 — 콤마 구분 환경변수.
+    # CORS 허용 오리진 — 콤마 구분 환경변수. ``*`` 한 항목이면 전부 허용.
+    # Docker 배포의 기본 패턴은 frontend Nginx 가 /api 를 reverse-proxy 하므로
+    # 동일 origin → CORS 자체가 필요 없다. 외부 도구에서 직접 호출하려면 명시.
     cors_origins: tuple[str, ...] = field(
         default_factory=lambda: _parse_csv(
             os.getenv("CORS_ORIGINS"),
-            ("http://localhost:3000", "http://localhost:5173"),
+            ("http://localhost:3000", "http://localhost:5173", "http://localhost:8080"),
         )
     )
 

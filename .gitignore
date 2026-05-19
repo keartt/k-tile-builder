@@ -7,12 +7,10 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
-# Env — 루트 .env 하나가 backend/frontend/scripts 공통의 단일 진실 소스.
-# .env.example 은 커밋, 그 외 .env / .env.* 는 모두 비밀값 가능성 있어 제외.
+# Env — 루트 .env 는 docker compose 의 단일 진실 소스. 비밀값 가능성으로 제외.
 .env
 .env.*
 *.env
-!.env.example
 
 # Storage (원천 + 산출 타일은 git 제외)
 storage/

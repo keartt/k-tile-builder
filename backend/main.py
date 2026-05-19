@@ -68,11 +68,14 @@ app = FastAPI(
 )
 
 
-# CORS — React dev(5173), 일반 React(3000) 허용
+# CORS — React dev(5173/3000) + Docker frontend(8080) 기본 허용.
+# CORS_ORIGINS=* 한 줄이면 모든 origin 허용 (대신 credentials 미허용 — 브라우저 정책).
+_origins = list(settings.cors_origins)
+_wildcard = _origins == ["*"]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=list(settings.cors_origins),
-    allow_credentials=True,
+    allow_origins=["*"] if _wildcard else _origins,
+    allow_credentials=not _wildcard,
     allow_methods=["*"],
     allow_headers=["*"],
 )

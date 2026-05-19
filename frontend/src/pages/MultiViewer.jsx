@@ -10,7 +10,7 @@ import { Select } from '../components/ui/Select';
 import { Field } from '../components/ui/Field';
 import './MultiViewer.css';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000';
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
 const ION_TOKEN = import.meta.env.VITE_CESIUM_ION_TOKEN;
 
 let ionTokenApplied = false;
