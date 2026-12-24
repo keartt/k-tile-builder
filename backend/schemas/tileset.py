@@ -11,7 +11,6 @@ from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 from uuid import UUID
 
-from geoalchemy2.shape import to_shape
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 
@@ -36,17 +35,13 @@ def viewer_url_for(tile_type: str, tileset_id: UUID | str) -> Optional[str]:
 
 
 def _geom_to_geojson(geom: Any) -> Optional[dict]:
-    """GeoAlchemy2 WKBElement → GeoJSON dict. None 안전."""
-    if geom is None:
-        return None
-    if isinstance(geom, dict):
-        return geom
-    try:
-        shape = to_shape(geom)
-        # shapely __geo_interface__는 tuple 사용 → JSON 직렬화 후 재파싱으로 list로 정규화
-        return json.loads(json.dumps(shape.__geo_interface__))
-    except Exception:
-        return None
+    """bbox 컬럼(JSON) → GeoJSON dict. 문자열/None 안전."""
+    if isinstance(geom, str):
+        try:
+            geom = json.loads(geom)
+        except ValueError:
+            return None
+    return geom if isinstance(geom, dict) else None
 
 
 def _to_utc(dt: Optional[datetime]) -> Optional[datetime]:

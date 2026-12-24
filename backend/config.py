@@ -41,10 +41,16 @@ def _resolve_storage_root() -> Path:
 class Settings:
     """런타임 설정. 환경변수 우선, 없으면 디폴트."""
 
-    database_url: str = os.getenv(
-        "DATABASE_URL",
-        "postgresql://k_tile_user:your_password@localhost:5432/k_tile",
+    # 메타데이터 DB (tilesets / build_jobs). 기본은 storage 아래 SQLite 파일 —
+    # 파일이 없으면 기동 시 스키마까지 자동 생성. 빈 문자열도 미지정으로 취급.
+    database_url: str = field(
+        default_factory=lambda: os.getenv("DATABASE_URL")
+        or f"sqlite:///{_resolve_storage_root() / 'k_tile.db'}"
     )
+
+    # pg2b3dm 파이프라인 전용 PostGIS(+SFCGAL). pg2b3dm 도구 자체가 PostgreSQL
+    # 에서만 읽으므로 이 경로만은 PostGIS 필수. 비어 있으면 pg2b3dm 빌드만 실패한다.
+    postgis_url: str = os.getenv("POSTGIS_URL", "")
 
     # 저장소 경로 (절대) — STORAGE_ROOT 환경변수로 오버라이드 가능.
     storage_root: Path = field(default_factory=_resolve_storage_root)

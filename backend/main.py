@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from .api.routers import tilesets as tilesets_router
 from .config import settings
-from .db.session import get_db
+from .db.session import get_db, init_db
 
 
 class TileStaticFiles(StaticFiles):
@@ -80,6 +80,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# 메타데이터 DB 스키마 보장 (SQLite 파일이 없으면 생성).
+init_db()
 
 # 라우터 등록
 app.include_router(tilesets_router.router)

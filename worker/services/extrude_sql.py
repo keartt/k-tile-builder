@@ -173,14 +173,16 @@ def extrude_into_buildings_3d(
     notices_before = list(getattr(conn, "notices", []) or [])
 
     with conn.cursor() as cur:
+        # 메타데이터 DB(SQLite) 와 분리된 PostGIS 이므로 테이블/확장은 여기서 보장.
+        # 이미 있으면 NOOP. tilesets FK 는 없다 (다른 DB).
+        cur.execute(_ENSURE_BUILDINGS_3D)
         # 재빌드 안전 — 같은 tileset_id 의 이전 row 정리
         cur.execute(delete_stmt)
         cur.execute(do_block)
 
         # pg2b3dm 2.27 은 `WARNING: No spatial index detected on buildings_3d.geom`
         # 을 매번 출력한다 (`_workspace/infra_phase5_notes.md` §5). 이미 있으면 NOOP
-        # 인 IF NOT EXISTS 로 인덱스 보장. tileset_id 인덱스는 alembic 마이그레이션
-        # 단계에서 만들어졌으므로 생략.
+        # 인 IF NOT EXISTS 로 인덱스 보장.
         cur.execute(
             sql.SQL(
                 "CREATE INDEX IF NOT EXISTS buildings_3d_geom_gist "
@@ -190,6 +192,19 @@ def extrude_into_buildings_3d(
 
     inserted, skipped = _parse_extrude_counts(conn, notices_before)
     return {"inserted": inserted, "skipped": skipped}
+
+
+_ENSURE_BUILDINGS_3D = """
+CREATE EXTENSION IF NOT EXISTS postgis;
+CREATE EXTENSION IF NOT EXISTS postgis_sfcgal;
+CREATE TABLE IF NOT EXISTS buildings_3d (
+    id SERIAL PRIMARY KEY,
+    tileset_id UUID,
+    geom geometry(POLYHEDRALSURFACEZ, 4326),
+    attributes JSONB
+);
+CREATE INDEX IF NOT EXISTS ix_buildings_3d_tileset_id ON buildings_3d (tileset_id);
+"""
 
 
 _COUNTS_RE = re.compile(r"__EXTRUDE_COUNTS__\s+ok=(\d+)\s+err=(\d+)")

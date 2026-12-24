@@ -25,7 +25,11 @@ COPY backend ./backend
 COPY worker ./worker
 
 # conda env 의 python/uvicorn/alembic 을 PATH 우선으로.
+# conda activate 를 거치지 않으므로 activate.d 가 넣던 PROJ/GDAL 데이터 경로를 직접 지정.
+# 없으면 osgeo.osr 가 proj.db 를 못 열어 좌표계 감지·bbox 재투영이 조용히 실패한다.
 ENV PATH="/opt/conda/envs/k_tile_builder/bin:${PATH}" \
+    PROJ_DATA=/opt/conda/envs/k_tile_builder/share/proj \
+    GDAL_DATA=/opt/conda/envs/k_tile_builder/share/gdal \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     STORAGE_ROOT=/app/storage \

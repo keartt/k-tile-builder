@@ -9,7 +9,7 @@
 ## 1. 빠른 시작
 
 ```bash
-# 1) .env 점검 (bundled DB 사용/외부 DB 사용 분기)
+# 1) .env 점검 (메타데이터는 SQLite 자동 생성 — pg2b3dm 쓸 때만 POSTGIS_URL)
 # 2) 시동
 docker compose up -d --build
 
@@ -25,7 +25,7 @@ open http://localhost:8080
 | 헬스체크 | http://localhost:8080/health | — |
 | API (Nginx 프록시) | http://localhost:8080/api/... | — |
 | 타일 정적 서빙 | http://localhost:8080/tiles/{id}/... | — |
-| bundled DB (profile 활성 시) | localhost:5432 | `DB_PORT` |
+| bundled PostGIS (profile 활성 시, pg2b3dm 용) | localhost:5432 | `DB_PORT` |
 | storage 디렉토리 | `./storage` (호스트 bind) | `STORAGE_HOST_PATH` |
 | logs 디렉토리 | `./logs` (호스트 bind) | `LOG_HOST_PATH` |
 | backend (uvicorn) | **외부 노출 안 함** — Nginx 프록시만 | — |
@@ -55,11 +55,11 @@ open http://localhost:8080
               SQLAlchemy │       │ subprocess(docker run --rm)
                          ▼       ▼
         ┌────────────────────┐   ┌──────────────────────────────────────────┐
-        │   PostgreSQL +     │   │       sibling 빌드 컨테이너 (transient)   │
-        │   PostGIS+SFCGAL   │◀──┤  tumgis/ctb-quantized-mesh   (Terrain)   │
+        │ SQLite (메타데이터) │   │       sibling 빌드 컨테이너 (transient)   │
+        │ storage/k_tile.db  │   │  tumgis/ctb-quantized-mesh   (Terrain)   │
         │                    │   │  gaia3d/mago-3d-tiler        (3DTiles)   │
-        │  - bundled (db 서비스)│  │  geodan/pg2b3dm              (3DTiles)   │
-        │  - 또는 호스트 로컬   │   │  osgeo/gdal (ogr2ogr)         (적재)     │
+        │ PostGIS+SFCGAL     │◀──┤  geodan/pg2b3dm              (3DTiles)   │
+        │ (pg2b3dm 전용,선택)│   │  osgeo/gdal (ogr2ogr)         (적재)     │
         └────────────────────┘   └────────────────────┬─────────────────────┘
                                                       │  bind mount
                                                       ▼
@@ -86,16 +86,15 @@ k_tile_builder/
 │
 ├── backend/                       ← FastAPI + Worker 호출 진입점
 │   ├── Dockerfile                 (miniforge3 + docker.io CLI)
-│   ├── docker-entrypoint.sh       (DB 대기 → alembic → uvicorn)
+│   ├── docker-entrypoint.sh       (storage 준비 → uvicorn)
 │   ├── main.py                    (FastAPI app, /tiles StaticFiles 마운트)
 │   ├── config.py                  (env 기반 settings)
 │   ├── api/routers/tilesets.py    (REST + SSE 라우터)
 │   ├── schemas/                   (Pydantic 스키마)
 │   ├── services/                  (upload, inspect, queue, crs_detect)
 │   ├── db/
-│   │   ├── models.py              (tilesets / build_jobs / buildings_3d)
-│   │   └── session.py
-│   └── alembic/                   (DB 마이그레이션)
+│   │   ├── models.py              (tilesets / build_jobs)
+│   │   └── session.py             (기동 시 스키마 자동 생성)
 │
 ├── worker/                        ← 빌드 파이프라인 (backend 와 동일 컨테이너)
 │   ├── runner.py                  (build_tile 분기 진입점)
@@ -181,12 +180,11 @@ k_tile_builder/
 ### Backend (Python, conda env `k_tile_builder`)
 - **FastAPI** — REST 서버
 - **Uvicorn** — ASGI 서버
-- **SQLAlchemy 2 / Alembic** — ORM + 마이그레이션
-- **GeoAlchemy2** — PostGIS 지오메트리 매핑
-- **psycopg2-binary** — PostgreSQL 드라이버
+- **SQLAlchemy 2** — ORM (메타데이터 SQLite, `create_all` 로 스키마 자동 생성)
+- **psycopg2-binary** — pg2b3dm 파이프라인용 PostGIS 드라이버
 - **Pydantic v2 / pydantic-settings** — 스키마 / 설정
 - **GDAL (osgeo)** — 좌표계 변환, 메타데이터 추출 (conda-forge)
-- **pyproj / shapely** — 좌표계 보조, GeoJSON 변환
+- **pyproj** — 좌표계 보조
 - **python-multipart / aiofiles** — 파일 업로드
 - **python-dotenv** — `.env` 로드
 
@@ -199,7 +197,7 @@ k_tile_builder/
 
 ### 인프라 / 런타임
 - **Docker Compose v2** — 오케스트레이션
-- **postgis/postgis:16-3.4** — bundled DB (선택)
+- **postgis/postgis:16-3.4** — bundled PostGIS (pg2b3dm 사용 시에만)
 - **nginx:1.27-alpine** — 정적 + 리버스 프록시
 - **condaforge/miniforge3** — backend base 이미지 (GDAL 일관성)
 - **docker.io CLI** — backend 컨테이너 안에서 sibling 호출용
@@ -215,14 +213,15 @@ k_tile_builder/
 ## 6. `.env` 설정
 
 ```
-COMPOSE_PROFILES=          # 'bundled-db' 면 db 컨테이너 자동 시작
-DB_USER=k_tile_user
+COMPOSE_PROFILES=          # 'bundled-db' 면 PostGIS 컨테이너 시작 (pg2b3dm 용)
+DATABASE_URL=              # 비우면 SQLite storage/k_tile.db (없으면 스키마까지 자동 생성)
+POSTGIS_URL=               # pg2b3dm 전용. 비우면 pg2b3dm 빌드만 불가
+
+DB_USER=k_tile_user        # bundled PostGIS 자격증명
 DB_PASSWORD=changeme
 DB_NAME=k_tile
 DB_PORT=5432
-
-DATABASE_URL=postgresql://k_tile_user:your_password@host.docker.internal:5432/k_tile
-DB_HOST_FOR_CONTAINERS=host.docker.internal   # bundled DB 모드면 'db'
+DB_HOST_FOR_CONTAINERS=host.docker.internal   # bundled PostGIS 면 'db'
 
 WEB_PORT=8080
 CORS_ORIGINS=*
@@ -235,14 +234,22 @@ LOG_HOST_PATH=./logs
 DEFAULT_OUTPUT_CRS=EPSG:4326
 ```
 
-### bundled DB 사용 모드
+### DB 구성
+- **메타데이터(tilesets / build_jobs)** — 기본 SQLite. 별도 DB 서버 불필요. 파일이 없으면 기동 시 생성.
+- **pg2b3dm 파이프라인** — `geodan/pg2b3dm` 이 PostgreSQL 에서만 읽고, 압출에 SFCGAL `ST_Extrude` 가 필요해 **PostGIS 필수**. Terrain / mago 만 쓰면 PostGIS 없이 동작. `buildings_3d` 테이블·확장은 첫 빌드 시 worker 가 자동 생성.
+
+### pg2b3dm 용 bundled PostGIS
 ```
 COMPOSE_PROFILES=bundled-db
-DATABASE_URL=                       # 빈 값 — compose 가 db:5432 로 자동 조립
+POSTGIS_URL=postgresql://k_tile_user:changeme@db:5432/k_tile
 DB_HOST_FOR_CONTAINERS=db
 ```
 
-### 호스트 로컬 PostgreSQL 사용 모드 (위 예시)
+### pg2b3dm 용 호스트 로컬 PostgreSQL
+```
+POSTGIS_URL=postgresql://k_tile_user:your_password@host.docker.internal:5432/k_tile
+DB_HOST_FOR_CONTAINERS=host.docker.internal
+```
 - `host.docker.internal` 사용
 - 호스트 PostgreSQL 점검:
   - `postgresql.conf` → `listen_addresses = '*'`
@@ -255,7 +262,7 @@ DB_HOST_FOR_CONTAINERS=db
 
 | 로그 종류 | 위치 / 명령 |
 |---|---|
-| backend (uvicorn / alembic / entrypoint) | `docker compose logs -f backend` |
+| backend (uvicorn / entrypoint) | `docker compose logs -f backend` |
 | frontend Nginx (access + error) | `docker compose logs -f frontend` |
 | 전체 한 화면 | `docker compose logs -f` |
 | 빌드 파이프라인 (per tileset) | 호스트 `./storage/tiles/{tileset_id}/build.log.jsonl` |
@@ -295,6 +302,7 @@ docker compose up -d --build frontend
 ## 9. 데이터 모델 (요약)
 
 ```sql
+-- SQLite (storage/k_tile.db)
 tilesets (
   id UUID PRIMARY KEY,
   name TEXT NOT NULL,
@@ -304,20 +312,21 @@ tilesets (
   source_file_path TEXT,
   source_crs TEXT,
   output_path TEXT,
-  bbox GEOMETRY(Polygon, 4326),
+  bbox JSON,               -- GeoJSON Polygon (4326)
   zoom_min INT, zoom_max INT,
-  build_params JSONB,
+  build_params JSON,
   error_message TEXT,
   created_at / updated_at TIMESTAMP
 )
 
 build_jobs (
   id UUID PRIMARY KEY,
-  tileset_id UUID REFERENCES tilesets(id),
+  tileset_id UUID REFERENCES tilesets(id) ON DELETE CASCADE,
   started_at / finished_at TIMESTAMP,
   status TEXT, log TEXT
 )
 
+-- PostGIS (POSTGIS_URL, pg2b3dm 전용 — worker 가 자동 생성)
 buildings_3d (
   id SERIAL PRIMARY KEY,
   tileset_id UUID,
@@ -332,14 +341,15 @@ buildings_3d (
 
 | 증상 | 원인 / 해결 |
 |---|---|
-| `목록을 불러오지 못했습니다: 502` | backend 가 DB 연결 실패로 죽었거나 health 미통과. `docker compose logs backend` 로 `password authentication failed` / `connection refused` 확인. `.env` 의 `DATABASE_URL` 호스트 부분이 `localhost` 면 절대 안 됨 → `host.docker.internal` 또는 `db` 사용. |
-| backend 가 `db not ready` 반복 | bundled DB 비활성 + 외부 DB unreachable. `pg_hba.conf` 가 Docker bridge(172.x) 차단했는지 확인. |
+| `목록을 불러오지 못했습니다: 502` | backend 기동 실패. `docker compose logs backend` 확인. SQLite 기본이면 storage bind mount 쓰기 권한 점검. |
+| pg2b3dm 빌드 `requires PostGIS` | `.env` 의 `POSTGIS_URL` 미설정. 위 "pg2b3dm 용 PostGIS" 참고. 호스트 부분이 `localhost` 면 안 됨 → `host.docker.internal` 또는 `db`. |
 | pg2b3dm 빌드 `connection refused` | sibling 컨테이너에서 DB 못 봄. `DB_HOST_FOR_CONTAINERS` 값과 호스트 PG `listen_addresses`/`pg_hba.conf` 점검. |
 | 타일 생성됐는데 빈 디렉토리 | `STORAGE_HOST_ROOT` 자동 감지 실패. backend 로그의 `[entrypoint] auto-detected STORAGE_HOST_ROOT=...` 줄을 확인하고, 없으면 `.env` 에 절대경로로 직접 세팅. |
 | Apple Silicon 에서 amd64 이미지 경고 | terrain/pg2b3dm 은 `--platform linux/amd64` 강제. 정상. |
 | Cesium 화면에서 RangeError | terrain `.terrain` 응답에 `Content-Encoding: gzip` 미부착 → backend `TileStaticFiles` 가 처리하므로 nginx `gzip off` 이어야 함 (nginx.conf 에 명시되어 있음). |
 
 ## 11. 참고
+- 원천 데이터 준비(DEM .img→GeoTIFF, 정사영상, SHP): [`docs/data-preparation.md`](docs/data-preparation.md)
 - Cesium Terrain Builder: https://github.com/tum-gis/cesium-terrain-builder-docker
 - mago-3d-tiler: https://github.com/Gaia3D/mago-3d-tiler
 - pg2b3dm: https://github.com/Geodan/pg2b3dm

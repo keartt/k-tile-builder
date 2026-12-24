@@ -179,7 +179,15 @@ def build_pg2b3dm(
             error_message=msg,
         )
 
-    dsn = settings.database_url
+    dsn = settings.postgis_url
+    if not dsn:
+        msg = (
+            "pg2b3dm requires PostGIS(+SFCGAL) — set POSTGIS_URL "
+            "(e.g. postgresql://user:pw@db:5432/k_tile). Terrain/mago need no DB."
+        )
+        if logger is not None:
+            logger.error(msg)
+        return BuildResult(status="failed", log="", error_message=msg)
     stage_table = f"{STAGE_TABLE_PREFIX}{uuid.uuid4().hex}"
     log_chunks: list[str] = []
 
@@ -222,7 +230,7 @@ def build_pg2b3dm(
         except Exception as exc:  # noqa: BLE001 — psycopg2 가 다양한 예외 raise
             msg = (
                 f"PostgreSQL connection failed: {exc} "
-                "(check backend.config.settings.database_url and pg_hba.conf)"
+                "(check POSTGIS_URL and pg_hba.conf)"
             )
             if logger is not None:
                 logger.error(msg)
@@ -518,7 +526,7 @@ def _friendly_load_error(stderr_text: str) -> str:
     if "authentication failed" in low or "password authentication failed" in low:
         return (
             "PostgreSQL authentication failed — check user/password in "
-            "backend.config.settings.database_url and pg_hba.conf."
+            "POSTGIS_URL and pg_hba.conf."
         )
     if "unknown srs" in low or "unable to find srs" in low or "epsg" in low and "not" in low:
         return (
@@ -538,7 +546,7 @@ def _friendly_sql_error(error_text: str) -> str:
         )
     if "relation" in low and "does not exist" in low and "buildings_3d" in low:
         return (
-            "buildings_3d table missing — apply alembic migrations on the host DB."
+            "buildings_3d table missing in PostGIS (POSTGIS_URL)."
         )
     # 컬럼 매핑이 SRID 매핑보다 먼저 — error_text 에 ``ST_SetSRID(...)`` 가 섞여
     # 있으면 ``"srid" in "setsrid"`` 부분 매칭으로 잘못 분류된다. 컬럼 미존재 케이스를
@@ -578,7 +586,7 @@ def _failed_with_friendly_message(combined_log: str, rc: int) -> BuildResult:
     elif "password authentication failed" in low or "authentication failed" in low:
         err = (
             "pg2b3dm DB authentication failed — verify PGPASSWORD env / "
-            "backend.config.settings.database_url credentials."
+            "POSTGIS_URL credentials."
         )
     elif "does not exist" in low and "buildings_3d" in low:
         err = "buildings_3d table missing in target DB."

@@ -7,8 +7,6 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi import BackgroundTasks
-from geoalchemy2.shape import from_shape
-from shapely.geometry import shape as shapely_shape
 
 from ..config import settings
 from ..db.models import BuildJob, Tileset
@@ -110,11 +108,7 @@ def _apply_result(db, tileset: Tileset, job: BuildJob, result) -> None:
     tileset.updated_at = datetime.now(timezone.utc)
 
     if bbox is not None:
-        try:
-            geom = shapely_shape(bbox)
-            tileset.bbox = from_shape(geom, srid=4326)
-        except Exception:
-            pass
+        tileset.bbox = bbox
 
     job.status = status
     job.finished_at = datetime.now(timezone.utc)

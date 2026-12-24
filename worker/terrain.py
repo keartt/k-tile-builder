@@ -268,6 +268,20 @@ def _patch_layer_json(output_dir: Path, has_vertex_normals: bool) -> None:
             layer["extensions"] = exts
             changed = True
 
+    # available[0] 에 DEM 이 걸친 루트 타일 하나만 기록된다. Cesium 은 available=false
+    # 인 level-0 타일을 부모 없이 FAILED 처리해 그 반구 전체를 그리지 않는다(검은 우주).
+    # ctb-tile 은 루트 타일 2개를 모두 만들므로 디스크에 있으면 둘 다 available 로 표기.
+    avail = layer.get("available")
+    root = [{"startX": 0, "startY": 0, "endX": 1, "endY": 0}]
+    if (
+        isinstance(avail, list)
+        and avail
+        and avail[0] != root
+        and all((Path(output_dir) / "0" / str(x) / "0.terrain").exists() for x in (0, 1))
+    ):
+        avail[0] = root
+        changed = True
+
     if not changed:
         return
 

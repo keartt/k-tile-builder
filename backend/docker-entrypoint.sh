@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 # backend 컨테이너 진입점.
-# 1) DATABASE_URL 이 가리키는 PostgreSQL 가 접속 가능해질 때까지 대기.
-# 2) alembic 마이그레이션 적용.
-# 3) uvicorn 시동.
+# storage/logs 디렉토리 보장 → uvicorn 시동.
+# 메타데이터 DB 는 기본 SQLite(storage/k_tile.db) — 없으면 앱이 스키마까지 생성.
 
 set -euo pipefail
 
 cd /app
 
-: "${DATABASE_URL:?DATABASE_URL must be set}"
 : "${API_HOST:=0.0.0.0}"
 : "${API_PORT:=8000}"
 
@@ -51,36 +49,7 @@ PY
   fi
 fi
 
-# --- 1) DB readiness ----------------------------------------------------------
-echo "[entrypoint] waiting for database..."
-python - <<'PY'
-import os, sys, time
-from urllib.parse import urlparse
-
-dsn = os.environ["DATABASE_URL"]
-norm = dsn if not dsn.split("://", 1)[0].count("+") else "postgresql://" + dsn.split("://", 1)[1]
-u = urlparse(norm)
-host, port = u.hostname or "localhost", u.port or 5432
-
-import socket
-deadline = time.time() + 120  # 2분 대기
-while time.time() < deadline:
-    try:
-        with socket.create_connection((host, port), timeout=2):
-            print(f"[entrypoint] db {host}:{port} reachable")
-            sys.exit(0)
-    except OSError as exc:
-        print(f"[entrypoint] db not ready ({exc}); retrying...", flush=True)
-        time.sleep(2)
-print("[entrypoint] db did not become reachable in time", file=sys.stderr)
-sys.exit(1)
-PY
-
-# --- 2) alembic 마이그레이션 --------------------------------------------------
-echo "[entrypoint] applying alembic migrations..."
-alembic -c backend/alembic.ini upgrade head
-
-# --- 3) uvicorn 시동 -----------------------------------------------------------
+# --- uvicorn 시동 (메타데이터 DB 스키마는 앱 기동 시 자동 생성) ---
 echo "[entrypoint] starting uvicorn on ${API_HOST}:${API_PORT}"
 exec uvicorn backend.main:app \
     --host "${API_HOST}" \

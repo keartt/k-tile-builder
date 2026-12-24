@@ -6,14 +6,11 @@ dependencies:
   - pip
   - gdal>=3.8        # 좌표계 변환, 메타데이터 추출 (osgeo.osr / osgeo.gdal 직접 사용)
   - pyproj           # 좌표계 변환 보조
-  - shapely          # GeoAlchemy2 element → GeoJSON 변환 (to_shape)
   - pip:
       - fastapi
       - uvicorn[standard]
       - sqlalchemy>=2
-      - geoalchemy2
-      - psycopg2-binary
-      - alembic
+      - psycopg2-binary   # pg2b3dm 파이프라인(PostGIS) 전용
       - pydantic>=2
       - pydantic-settings
       - python-dotenv      # 루트 .env 로드 (backend/config.py)

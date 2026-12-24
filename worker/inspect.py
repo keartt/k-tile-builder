@@ -33,6 +33,35 @@ _NUMERIC_TYPE_NAMES: set[str] = {"Real", "Real64", "Integer", "Integer64"}
 
 
 # ---------------------------------------------------------------------------
+# 문자열 복원
+# ---------------------------------------------------------------------------
+
+
+def _recover_text(value: Any) -> Any:
+    """OGR 이 CP949/EUC-KR DBF 를 UTF-8 로 잘못 디코딩해 만든 lone surrogate
+    문자열을 원래 한글로 복원한다. surrogate 가 없으면 원본을 그대로 반환.
+
+    한글(건물 등) SHP 의 DBF 는 대개 CP949/EUC-KR 인데, ``.cpg`` 나 LDID
+    코드페이지 정보가 없으면 OGR 파이썬 바인딩이 non-UTF-8 바이트를
+    surrogateescape 로 담아 돌려준다(예: 0xB0 → ``'\\udcb0'``). 이 문자열은
+    JSON 직렬화가 불가능해 ``PydanticSerializationError`` 를 일으킨다.
+    surrogateescape 로 원 바이트를 되살린 뒤 한국어 인코딩 우선으로 재디코딩.
+    """
+    if not isinstance(value, str):
+        return value
+    if not any("\ud800" <= ch <= "\udfff" for ch in value):
+        return value
+    raw = value.encode("utf-8", "surrogateescape")
+    for enc in ("cp949", "euc-kr", "utf-8"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    # 어떤 인코딩으로도 복구 실패 — 최소한 직렬화 가능하도록 치환.
+    return value.encode("utf-8", "replace").decode("utf-8")
+
+
+# ---------------------------------------------------------------------------
 # 진입점
 # ---------------------------------------------------------------------------
 
@@ -117,7 +146,7 @@ def extract_shp_columns(path: Path) -> dict[str, Any]:
                     samples_by_field[fi].append(None)
                 else:
                     try:
-                        samples_by_field[fi].append(feat.GetField(fi))
+                        samples_by_field[fi].append(_recover_text(feat.GetField(fi)))
                     except Exception:  # noqa: BLE001 — 비정상 raw 데이터
                         samples_by_field[fi].append(None)
 
@@ -126,7 +155,7 @@ def extract_shp_columns(path: Path) -> dict[str, Any]:
             fdefn = layer_defn.GetFieldDefn(fi)
             type_name = fdefn.GetTypeName()  # "Real" / "Integer" / "Integer64" / "String" / ...
             columns.append({
-                "name": fdefn.GetName(),
+                "name": _recover_text(fdefn.GetName()),
                 "type": type_name,
                 "numeric": type_name in _NUMERIC_TYPE_NAMES,
                 "sample_values": samples_by_field[fi],

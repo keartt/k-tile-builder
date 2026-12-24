@@ -1,4 +1,4 @@
-"""Declarative Base. alembic autogenerate가 모델을 발견하려면 이 Base를 import한다."""
+"""Declarative Base. session.init_db() 가 이 메타데이터로 테이블을 생성한다."""
 from __future__ import annotations
 
 from sqlalchemy.orm import DeclarativeBase

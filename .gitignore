@@ -38,3 +38,6 @@ _workspace_prev_*/
 # 로그
 *.log
 logs/
+
+# test data
+test_input

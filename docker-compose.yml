@@ -2,9 +2,10 @@
 #
 # 시동:
 #   1) `.env` 의 값을 점검 (특히 DB_PASSWORD, VITE_CESIUM_ION_TOKEN, STORAGE_HOST_PATH).
-#   2) bundled DB 사용: `docker compose --profile bundled-db up -d --build`
-#      (또는 .env 의 COMPOSE_PROFILES=bundled-db 를 그대로 두고 `docker compose up -d --build`)
-#   3) 외부 DB 사용: .env 의 COMPOSE_PROFILES 를 비우고 DATABASE_URL 을 외부로 지정.
+#   2) `docker compose up -d --build` — 메타데이터는 SQLite(storage/k_tile.db), DB 컨테이너 불필요.
+#   3) pg2b3dm 파이프라인을 쓸 때만 PostGIS 필요:
+#      bundled → .env 에 COMPOSE_PROFILES=bundled-db + POSTGIS_URL=...@db:5432/...
+#      외부    → POSTGIS_URL 을 외부 PostGIS 로 지정.
 #
 # 외부에서 접근 가능한 자원:
 #   - frontend Nginx        : ${WEB_PORT:-8080}      (브라우저 UI + /api 프록시)
@@ -18,7 +19,7 @@ name: k_tile_builder
 
 services:
   # ---------------------------------------------------------------------------
-  # bundled PostgreSQL + PostGIS (사용자가 외부 DB 를 지정하지 않은 경우용)
+  # bundled PostgreSQL + PostGIS — pg2b3dm 파이프라인 전용 (profile=bundled-db)
   # ---------------------------------------------------------------------------
   db:
     image: postgis/postgis:16-3.4
@@ -47,8 +48,10 @@ services:
       dockerfile: backend/Dockerfile
     image: k_tile_builder/backend:latest
     environment:
-      # DATABASE_URL — bundled DB 모드면 `db` 서비스로, 외부 DB 모드면 .env 의 값.
-      DATABASE_URL: ${DATABASE_URL:-postgresql://${DB_USER:-k_tile_user}:${DB_PASSWORD:-changeme}@db:5432/${DB_NAME:-k_tile}}
+      # 메타데이터 DB. 비우면 SQLite(/app/storage/k_tile.db) — 없으면 자동 생성.
+      DATABASE_URL: ${DATABASE_URL:-}
+      # pg2b3dm 전용 PostGIS. 비우면 pg2b3dm 빌드만 실패(Terrain/mago 무관).
+      POSTGIS_URL: ${POSTGIS_URL:-}
 
       # uvicorn bind
       API_HOST: 0.0.0.0
